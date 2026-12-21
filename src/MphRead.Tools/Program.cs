@@ -43,6 +43,9 @@ namespace MphRead
             if (args.Length >= 1 && args[0] == "-gxtest") { GxTest.Run(args); return; }
             if (args.Length >= 1 && args[0] == "-gxevaltest") { GxEvalTest.Run(args); return; }
             if (args.Length >= 2 && args[0] == "-gxdump") { GxDump.Run(args); return; }
+            // what each room costs the DS 3D engine (polygons, vertices, texture KiB): docs/BUDGET.md
+            if (args.Length >= 1 && args[0] == "-budget") { BudgetTool.Run(args); return; }
+            if (args.Length >= 1 && args[0] == "-budgettest") { BudgetTool.Test(); return; }
             if (args.Length >= 2 && args[0] == "-hdlook") { HdLook.Run(args); return; }
             if (args.Length >= 2 && args[0] == "-hdanim") { HdAnim.Run(args); return; }
             if (args.Length >= 1 && args[0] == "-retropose") { RetroBodyPose.Run(args); return; }
