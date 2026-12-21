@@ -5,7 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using MphRead.Formats;
+using MphRecomp.Arenas.Editor;
 using MphRecomp.Render;
+using OpenTK.Mathematics;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace MphRead
 {
@@ -16,6 +20,9 @@ namespace MphRead
     //   -budget                      every room: polygons, vertices, the busiest node, texture and palette KiB
     //   -budget <room name>          one room, with its ten busiest nodes
     //   -budget csv <file>           every room, written as CSV (opens in Excel)
+    //   -budget import <mesh file> [out=<dir>] [project=<file.shproj>]
+    //                                a room made in Blender (glTF, GLB, OBJ, Collada), built the way the map maker's PLAY
+    //                                builds it and then counted; project= also saves it as a map maker project
     //   -budgettest                  checks the counter on hand-made display lists (no game files needed)
     //
     // A room's whole-model numbers are an upper bound for one frame: the game draws only the nodes the camera can see
@@ -27,8 +34,14 @@ namespace MphRead
 
         public static void Run(string[] args)
         {
+            string startDir = Environment.CurrentDirectory;     // UseDesktopExtraction moves to the game's build folder
             if (!ToolPaths.UseDesktopExtraction())
             {
+                return;
+            }
+            if (args.Length >= 3 && args[1] == "import")
+            {
+                MeasureImport(args, startDir);
                 return;
             }
             if (args.Length >= 3 && args[1] == "csv")
@@ -195,6 +208,92 @@ namespace MphRead
             }
         }
 
+        private static void MeasureImport(string[] args, string startDir)
+        {
+            string file = Path.GetFullPath(args[2], startDir);
+            string Option(string name, string fallback)
+                => args.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.Ordinal))?[(name.Length + 1)..] ?? fallback;
+            string outDir = Path.GetFullPath(Option("out", Path.Combine(Path.GetTempPath(), "mph-budget-import")), startDir);
+            string project = Option("project", "");
+
+            var library = TextureLibrary.Load();
+            MeshImport.GuardLibrary = library;
+            MapDocument doc = ImportDocument(file);
+            if (project.Length > 0)
+            {
+                project = Path.GetFullPath(project, startDir);
+                if (File.Exists(project))
+                {
+                    Console.WriteLine($"{project} already exists: give project= a new name.");
+                    Environment.ExitCode = 1;
+                    return;
+                }
+                doc.Name = Path.GetFileNameWithoutExtension(project);
+                Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+                doc.Save(project);
+            }
+            // what became of each picture: an edit too close to the game's own texture is drawn as the original
+            foreach (string note in MeshImport.ImageNotes)
+            {
+                Console.WriteLine($"  picture: {note}");
+            }
+            if (MeshImport.ImageLine.Length > 0)
+            {
+                Console.WriteLine($"  {MeshImport.ImageLine}");
+            }
+            Model model = CompileImport(doc, library, outDir);
+            DsCost total = DsBudget.ModelCost(model);
+            (int tex, int pal, int textures) = DrawnTextures(model);
+            Console.WriteLine($"{Path.GetFileName(file)}, built by the map maker");
+            Console.WriteLine($"  polygons {total.Polygons} ({total.Triangles} triangles, {total.Quads} quads), "
+                + $"vertices sent {total.Sent}, unshared {total.Unshared}");
+            Console.WriteLine($"  textures drawn {Kib(tex)} KiB in {textures} textures, palettes {Kib(pal)} KiB  {Flag(total, tex)}");
+            Console.WriteLine($"  room portals {MapCompiler.LastPortals.Count}");
+            Console.WriteLine("  busiest nodes:");
+            foreach ((Node node, DsCost cost) in model.Nodes.Select(n => (n, DsBudget.NodeCost(model, n)))
+                .Where(p => p.Item2.Polygons > 0).OrderByDescending(p => p.Item2.Polygons).Take(10))
+            {
+                Console.WriteLine($"    {Trim(node.Name, 32),-32} {cost.Polygons,6} polys {cost.Sent,6} vertices sent");
+            }
+            if (project.Length > 0)
+            {
+                Console.WriteLine($"Saved the map maker project {project}");
+            }
+        }
+
+        // the file's pieces and named markers ("spawn" ...) on an empty map, where the file has them
+        private static MapDocument ImportDocument(string file)
+        {
+            var doc = new MapDocument { World = new BlockWorld() };
+            foreach (MeshImport.Piece piece in MeshImport.Load(file))
+            {
+                MeshImport.Register(piece);
+                doc.Markers.Add(new MapMarker { Kind = MapMarker.Mesh, Part = piece.Key, Room = Path.GetFileName(file) });
+            }
+            doc.Markers.AddRange(MeshImport.Things);
+            return doc;
+        }
+
+        private static Model CompileImport(MapDocument doc, TextureLibrary? library, string outDir)
+        {
+            MapMarker? spawn = doc.Markers.FirstOrDefault(m => m.Kind == MapMarker.Spawn);
+            Vector3 at = spawn == null ? Vector3.Zero : new Vector3(spawn.X, spawn.Y, spawn.Z);
+            string room = MapCompiler.Compile(doc.World, outDir, at, spawn?.Yaw ?? 0, library, autoPortals: doc.AutoPortals,
+                markers: doc.Markers);
+            return Read.GetRoomModelInstance(room).Model;
+        }
+
+        // a compiled map's model holds the whole texture library, so only what its meshes draw counts
+        private static (int Texture, int Palette, int Count) DrawnTextures(Model model)
+        {
+            Recolor recolor = model.Recolors[0];
+            var materials = model.Meshes.Select(m => model.Materials[m.MaterialId]).Where(m => m.TextureId >= 0).ToList();
+            var textures = materials.Select(m => m.TextureId).Distinct().ToList();
+            int tex = textures.Select(id => recolor.Textures[id]).Sum(t => DsBudget.TextureBytes(t.Width, t.Height, t.Format));
+            int pal = materials.Select(m => m.PaletteId).Where(id => id >= 0).Distinct().Sum(id => recolor.PaletteData[id].Count * 2);
+            return (tex, pal, textures.Count);
+        }
+
         private static void WriteCsv(List<RoomRow> rows, string path)
         {
             var sb = new StringBuilder();
@@ -273,8 +372,55 @@ namespace MphRead
             {
                 failed++;
             }
+            failed += TestImport();
             Console.WriteLine(failed == 0 ? "All budget checks passed." : $"{failed} budget check(s) failed.");
             Environment.ExitCode = failed == 0 ? 0 : 1;
+        }
+
+        // a made-up room through the map maker: a floor of two triangles with its own 16 x 16 picture, a wall of two without
+        // one, and a "spawn" marker shape. Stands in for the game's textures, so it needs no game files
+        private static int TestImport()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
+            Directory.CreateDirectory(dir);
+            using (var picture = new Image<Rgba32>(16, 16))
+            {
+                for (int i = 0; i < 256; i++)
+                {
+                    picture[i % 16, i / 16] = i % 2 == 0 ? new Rgba32(200, 40, 40) : new Rgba32(30, 30, 60);
+                }
+                picture.SaveAsPng(Path.Combine(dir, "floor.png"));
+            }
+            File.WriteAllText(Path.Combine(dir, "room.mtl"), "newmtl floor\nmap_Kd floor.png\nnewmtl wall\n");
+            string file = Path.Combine(dir, "room.obj");
+            File.WriteAllLines(file, new[]
+            {
+                "mtllib room.mtl",
+                "v 0 0 0", "v 0 0 8", "v 8 0 8", "v 8 0 0", "v 0 4 0", "v 8 4 0", "v 4 1 4", "v 4 1 5", "v 5 1 4",
+                "vt 0 0", "vt 0 1", "vt 1 1", "vt 1 0",
+                "o floor", "usemtl floor", "f 1/1 2/2 3/3", "f 1/1 3/3 4/4",
+                "o back", "usemtl wall", "f 1 4 6", "f 1 6 5",
+                "o spawn", "usemtl wall", "f 7 8 9"
+            });
+            _ = Paths.AllPaths;     // no game files: empty paths, so reading the compiled room does not throw
+            MeshImport.GameTextures.Source = () => Array.Empty<(string, int, int, byte[])>();
+            MeshImport.GameTextures.Reset();
+            MapDocument doc = ImportDocument(file);
+            Model model = CompileImport(doc, null, Path.Combine(dir, "room"));
+            MeshImport.GameTextures.Source = null;
+            MeshImport.GameTextures.Reset();
+
+            DsCost cost = DsBudget.ModelCost(model);
+            int spawns = doc.Markers.Count(m => m.Kind == MapMarker.Spawn);
+            bool pictured = MeshImport.ImagesRead == 1 && MeshImport.ImagesMissing == 0;
+            bool ok = cost.Polygons == 4 && spawns == 1 && pictured;
+            Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] imported room: {cost.Polygons} polygons, {spawns} spawn, "
+                + $"{MeshImport.ImagesRead} pictures" + (ok ? "" : " (expected 4, 1, 1)"));
+            // the floor's 16 x 16 picture has two colours; a compiled map may also draw a plain texture on the wall
+            (int tex, _, int count) = DrawnTextures(model);
+            bool texOk = count >= 1 && tex >= DsBudget.TextureBytes(16, 16, TextureFormat.Palette4Bit);
+            Console.WriteLine($"  [{(texOk ? "PASS" : "FAIL")}] imported room's textures: {tex} bytes in {count}");
+            return (ok ? 0 : 1) + (texOk ? 0 : 1);
         }
     }
 }
