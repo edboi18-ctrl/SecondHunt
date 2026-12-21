@@ -18,9 +18,19 @@ Past the vertex or polygon limit the hardware drops what is sent.
 
 ## Running it (Windows)
 
-The tool reads the files the desktop app extracted from your ROM. It looks for a `paths.txt` in
-`src\MphRead\bin\Debug\net9.0`, with a line naming your extracted folder for your ROM version, for example
-`AMHE1=C:\SecondHunt\files\AMHE1` for the USA 1.1 cart (`AMHE0` for 1.0).
+The tool reads the files the Second Hunt app already extracted from your ROM. It looks for that extraction's
+`paths.txt` in `src\MphRead\bin\Debug\net9.0`. The paths in it are full paths, so a copy works.
+
+1. Install the [.NET 9 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/9.0) (x64). The projects target
+   `net9.0`.
+2. Get this repository's source into its own folder, not the folder you unzipped the game into: `git clone`, or
+   **Code > Download ZIP** on GitHub.
+3. Build once, from the source folder: `dotnet build src\MphRead.Tools\MphRead.Tools.csproj`
+4. Copy the game's `paths.txt` next to the build. Where it is depends on the data folder you picked on first launch
+   (SECOND HUNT SETTINGS > APP > FILES > DATA FOLDER shows it):
+   - APPDATA: `copy "%LOCALAPPDATA%\Second Hunt\game\paths.txt" src\MphRead\bin\Debug\net9.0\`
+   - PORTABLE: `copy "<game folder>\data\game\paths.txt" src\MphRead\bin\Debug\net9.0\`
+5. Run the commands below.
 
 ```
 dotnet build src\MphRead.Tools\MphRead.Tools.csproj
