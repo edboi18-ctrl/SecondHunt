@@ -1,0 +1,46 @@
+# Room budget tool
+
+`-budget` reports what each room costs the DS's 3D engine: polygons, vertices, the busiest node, and texture and
+palette memory. It reads your own extracted game files and changes nothing.
+
+The custom adventure's rooms are held to the DS hardware ceiling. The vanilla numbers are the reference for how dense
+the original rooms are.
+
+## The ceiling
+
+| Limit | Value | Source |
+| --- | --- | --- |
+| Vertices per frame | 6,144 | [BlocksDS, 3D graphics](https://blocksds.skylyrac.net/tutorial/intermediate/3d_graphics/) |
+| Polygons per frame | 2,048 triangles or 1,536 quads | BlocksDS |
+| Texture memory | 512 KiB (VRAM banks A to D, 128 KiB each) | BlocksDS |
+
+Past the vertex or polygon limit the hardware drops what is sent.
+
+## Running it (Windows)
+
+The tool reads the files the desktop app extracted from your ROM. It looks for a `paths.txt` in
+`src\MphRead\bin\Debug\net9.0`, with a line naming your extracted folder for your ROM version, for example
+`AMHE1=C:\SecondHunt\files\AMHE1` for the USA 1.1 cart (`AMHE0` for 1.0).
+
+```
+dotnet build src\MphRead.Tools\MphRead.Tools.csproj
+cd src\MphRead.Tools\bin\Debug\net9.0
+MphRead.Tools.exe -budget                      every room
+MphRead.Tools.exe -budget "Alinos Gateway"     one room and its ten busiest nodes (room or in-game name)
+MphRead.Tools.exe -budget csv budget.csv       every room as a CSV file for Excel
+MphRead.Tools.exe -budgettest                  checks the counter itself; needs no game files
+```
+
+## Reading the numbers
+
+- **polys**: triangles plus quads. Each counts as one polygon.
+- **vtxSent**: vertices the display lists send. Strips send shared vertices once.
+- **vtxMax**: three per triangle and four per quad, which matches the BlocksDS figures (2,048 x 3 = 1,536 x 4 =
+  6,144). The real per-frame cost sits between `vtxSent` and `vtxMax`.
+- **busiest node**: the room node with the most polygons. The game draws a room node by node, and only the nodes the
+  camera can see through the room's portals.
+- **texKiB / palKiB**: texture and palette bytes in the room model's first recolor.
+- **flag**: marks a whole room over the ceiling. A whole room can be over and still play fine, because one frame
+  draws only part of it. Players, enemies, effects and the HUD also add their own polygons on top of the room.
+
+The counter is `MphRecomp.Core/Render/DsBudget.cs`. It reads display lists the same way `DsDisplayList.Decode` does.
