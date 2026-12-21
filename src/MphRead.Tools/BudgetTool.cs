@@ -46,7 +46,20 @@ namespace MphRead
             PrintTable(MeasureAll());
         }
 
+        // each room once: some ids lead to the same room (a CSV from the 1.1 cart listed 12 rooms twice)
         private static IEnumerable<RoomMetadata> Rooms()
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (RoomMetadata meta in RoomsById())
+            {
+                if (seen.Add(meta.Name))
+                {
+                    yield return meta;
+                }
+            }
+        }
+
+        private static IEnumerable<RoomMetadata> RoomsById()
         {
             for (int id = 0; id < 400; id++)
             {
