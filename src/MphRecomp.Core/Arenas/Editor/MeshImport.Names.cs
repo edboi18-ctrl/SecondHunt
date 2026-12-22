@@ -181,6 +181,11 @@ namespace MphRecomp.Arenas.Editor
                 return named.Length == 0 ? new NameMeaning { Kind = MapMarker.Volume, Item = MapMarker.VolKill } : null;
             case "kill" when named.Length == 1 && named[0] == "zone":
                 return new NameMeaning { Kind = MapMarker.Volume, Item = MapMarker.VolKill };
+            // a doorway's room portal: a box thin along the way through, as wide and high as the opening
+            case "roomportal":
+                return named.Length == 0 ? new NameMeaning { Kind = MapMarker.Volume, Item = MapMarker.VolPortal } : null;
+            case "room" when named.Length == 1 && named[0].TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9') == "portal":
+                return new NameMeaning { Kind = MapMarker.Volume, Item = MapMarker.VolPortal };
             case "nobots":
                 return named.Length == 0 ? new NameMeaning { Kind = MapMarker.Volume, Item = MapMarker.VolNoBots } : null;
             }

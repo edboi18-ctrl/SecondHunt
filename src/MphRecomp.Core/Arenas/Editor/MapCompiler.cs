@@ -381,7 +381,7 @@ namespace MphRecomp.Arenas.Editor
             }
             LastPortalNote = parts?.Notes.FirstOrDefault();
             LastPortals = parts?.Portals.Select(p => (IReadOnlyList<Vector3>)p.Points.ToList()).ToList() ?? new List<IReadOnlyList<Vector3>>();
-            (byte[] model, byte[] anim) = ArenaModelWriter.Write(RoomName, corners, materials, partCount > 1 ? triParts : null, partCount);
+            (byte[] model, byte[] anim) = ArenaModelWriter.Write(RoomName, corners, materials, partCount > 1 ? triParts : null, partCount, quads: true);
             LastBudgetWarning = drawn.Count > TriangleSoftLimit
                 ? $"{drawn.Count} triangles: a very big map; weak devices (old phones, integrated graphics) may stutter. Not a limit, just a heads-up" : null;
             Console.WriteLine($"Map maker: compiled {baked.Faces} faces, {drawn.Count} drawn triangles ({editors.Count} collision polygons), {model.Length / 1024} KB model"

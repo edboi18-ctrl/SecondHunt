@@ -13,10 +13,10 @@ namespace MphRecomp.Arenas
     // A DS room model for an imported arena, written with MphRead's own packer (Repack.PackModel): node "rmMain" (the
     // room part RoomEntity draws) over one geometry node, one untextured unlit material, triangles with per-corner
     // colours. It stands in until the HD arena draw exists, and it is what RoomEntity needs to set the room up.
-    public static class ArenaModelWriter
+    public static partial class ArenaModelWriter
     {
         public const string RoomNode = "rmMain";
-        const int TrianglesPerMesh = 1024;
+        const int CornersPerMesh = 1024 * 3;
 
         // Material: -1 = the untextured unlit material; otherwise an index into the textured materials passed to Write.
         // Uv is in texture repeats (1 = the whole picture); the writer turns it into texels with a whole-repeat shift per triangle.
@@ -41,8 +41,9 @@ namespace MphRecomp.Arenas
         // corners: 3 per triangle, in MPH units. Returns (model file, animation file).
         // parts (map maker room portals): a room part per triangle, 0..partCount-1; each part gets its own room node
         // ("rmMain", then RoomParts.PartName) over its own geometry node. Null: the one part, written as before.
+        // quads: pairs of triangles that make a flat quad are written as one DS quad (QuadPairs), which draws the same.
         public static (byte[] Model, byte[] Anim) Write(string name, IReadOnlyList<Corner> corners, IReadOnlyList<TexMaterial>? texMaterials = null,
-            IReadOnlyList<int>? parts = null, int partCount = 1)
+            IReadOnlyList<int>? parts = null, int partCount = 1, bool quads = false)
         {
             if (parts == null) partCount = 1;
             texMaterials ??= Array.Empty<TexMaterial>();
@@ -90,7 +91,7 @@ namespace MphRecomp.Arenas
                 if (tm.ScrollS != 0 || tm.ScrollT != 0) scrolling.Add((tm.Name, tm.ScrollS, tm.ScrollT));
             }
 
-            // triangles grouped by part, then material, a mesh per 1024
+            // triangles grouped by part, then material, a mesh per 1024 (or as many corners in quads)
             var byMaterial = new SortedDictionary<(int Part, int Material), List<int>>();
             for (int t = 0; t < triCount; t++)
             {
@@ -112,22 +113,34 @@ namespace MphRecomp.Arenas
                     width = texMaterials[m].Texture.Width;
                     height = texMaterials[m].Texture.Height;
                 }
-                for (int first = 0; first < tris.Count; first += TrianglesPerMesh)
+                // see-through triangles stay as they are: joining two would change the order they blend in
+                bool join = quads && (m < 0 || texMaterials[m].Alpha == 31 && texMaterials[m].RenderMode != RenderMode.Translucent);
+                List<int[]> polys = join ? QuadPairs(corners, tris, width, height, scale)
+                    : tris.Select(t => new[] { t * 3, t * 3 + 1, t * 3 + 2 }).ToList();
+                for (int first = 0, last; first < polys.Count; first = last)
                 {
-                    int last = Math.Min(tris.Count, first + TrianglesPerMesh);
-                    var list = new List<RenderInstruction> { new(InstructionCode.BEGIN_VTXS, 0) };
+                    last = first;
+                    for (int sent = 0; last < polys.Count && sent + polys[last].Length <= CornersPerMesh; last++) sent += polys[last].Length;
+                    var list = new List<RenderInstruction>();
                     uint lastColor = uint.MaxValue;
+                    int size = 0;
                     for (int n = first; n < last; n++)
                     {
-                        int t = tris[n];
-                        // whole repeats cancelled per triangle so the texel coordinates stay small
+                        int[] poly = polys[n];
+                        if (poly.Length != size)
+                        {
+                            if (size != 0) list.Add(new RenderInstruction(InstructionCode.END_VTXS));
+                            size = poly.Length;
+                            list.Add(new RenderInstruction(InstructionCode.BEGIN_VTXS, size == 4 ? 1u : 0u));
+                        }
+                        // whole repeats cancelled per polygon so the texel coordinates stay small
                         float u0 = 0, v0 = 0;
                         if (m >= 0)
                         {
-                            u0 = MathF.Floor(MathF.Min(corners[t * 3].Uv.X, MathF.Min(corners[t * 3 + 1].Uv.X, corners[t * 3 + 2].Uv.X)));
-                            v0 = MathF.Floor(MathF.Min(corners[t * 3].Uv.Y, MathF.Min(corners[t * 3 + 1].Uv.Y, corners[t * 3 + 2].Uv.Y)));
+                            u0 = MathF.Floor(poly.Min(i => corners[i].Uv.X));
+                            v0 = MathF.Floor(poly.Min(i => corners[i].Uv.Y));
                         }
-                        for (int i = t * 3; i < t * 3 + 3; i++)
+                        foreach (int i in poly)
                         {
                             Corner c = corners[i];
                             uint color = Channel(c.Color.X) | Channel(c.Color.Y) << 5 | Channel(c.Color.Z) << 10;

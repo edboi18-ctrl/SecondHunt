@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using MphRead.Formats;
+using MphRecomp.Arenas;
 using MphRecomp.Arenas.Editor;
 using MphRecomp.Render;
 using OpenTK.Mathematics;
@@ -382,6 +383,7 @@ namespace MphRead
                 failed++;
             }
             failed += TestImport();
+            failed += TestQuads();
             Console.WriteLine(failed == 0 ? "All budget checks passed." : $"{failed} budget check(s) failed.");
             Environment.ExitCode = failed == 0 ? 0 : 1;
         }
@@ -408,7 +410,7 @@ namespace MphRead
                 "v 0 0 0", "v 0 0 8", "v 8 0 8", "v 8 0 0", "v 0 4 0", "v 8 4 0", "v 4 1 4", "v 4 1 5", "v 5 1 4",
                 "vt 0 0", "vt 0 1", "vt 1 1", "vt 1 0",
                 "o floor", "usemtl floor", "f 1/1 2/2 3/3", "f 1/1 3/3 4/4",
-                "o back", "usemtl wall", "f 1 4 6", "f 1 6 5",
+                "o back", "usemtl floor", "f 1/1 4/2 6/3", "f 1/1 6/3 5/4",
                 "o spawn", "usemtl wall", "f 7 8 9"
             });
             // two closed rooms joined by a doorway, which auto room portals split and portals=off leaves whole
@@ -426,27 +428,34 @@ namespace MphRead
             split.AutoPortals = false;
             CompileImport(split, null, Path.Combine(dir, "whole"));
             int portalsOff = MapCompiler.LastPortals.Count;
+            // the same rooms with the doorway marked in Blender: a box named "room_portal"
+            string marked = Path.Combine(dir, "marked.obj");
+            File.WriteAllLines(marked, DoorwayRooms(portal: true));
+            MapDocument placed = ImportDocument(marked);
+            placed.AutoPortals = false;
+            CompileImport(placed, null, Path.Combine(dir, "marked"));
+            int portalsPlaced = MapCompiler.LastPortals.Count;
             MeshImport.GameTextures.Source = null;
             MeshImport.GameTextures.Reset();
 
             DsCost cost = DsBudget.ModelCost(model);
             int spawns = doc.Markers.Count(m => m.Kind == MapMarker.Spawn);
             bool pictured = read == 1 && missing == 0;
-            bool ok = cost.Polygons == 4 && spawns == 1 && pictured;
+            bool ok = cost.Polygons == 2 && cost.Quads == 2 && spawns == 1 && pictured;
             Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] imported room: {cost.Polygons} polygons, {spawns} spawn, "
-                + $"{read} pictures" + (ok ? "" : " (expected 4, 1, 1)"));
+                + $"{read} pictures" + (ok ? "" : " (expected 2 quads, 1, 1)"));
             // the floor's 16 x 16 picture has two colours; a compiled map may also draw a plain texture on the wall
             (int tex, _, int count) = DrawnTextures(model);
             bool texOk = count >= 1 && tex >= DsBudget.TextureBytes(16, 16, TextureFormat.Palette4Bit);
             Console.WriteLine($"  [{(texOk ? "PASS" : "FAIL")}] imported room's textures: {tex} bytes in {count}");
-            bool portalsOk = portalsOn > 0 && portalsOff == 0;
-            Console.WriteLine($"  [{(portalsOk ? "PASS" : "FAIL")}] doorway: {portalsOn} room portals, {portalsOff} with portals=off"
-                + (portalsOk ? "" : " (expected some, 0)"));
+            bool portalsOk = portalsOn > 0 && portalsOff == 0 && portalsPlaced == 1;
+            Console.WriteLine($"  [{(portalsOk ? "PASS" : "FAIL")}] doorway: {portalsOn} room portals, {portalsOff} with portals=off, "
+                + $"{portalsPlaced} from a room_portal box" + (portalsOk ? "" : " (expected some, 0, 1)"));
             return (ok ? 0 : 1) + (texOk ? 0 : 1) + (portalsOk ? 0 : 1);
         }
 
         // two 12 x 12 rooms, 6 high, side by side along x; the wall between them has a doorway 2 wide and 3 high
-        private static List<string> DoorwayRooms()
+        private static List<string> DoorwayRooms(bool portal = false)
         {
             var lines = new List<string> { "o rooms" };
             int count = 0;
@@ -481,7 +490,86 @@ namespace MphRead
             Quad(12, 3, 5, 13, 3, 5, 13, 3, 7, 12, 3, 7);
             Quad(12, 0, 5, 13, 0, 5, 13, 3, 5, 12, 3, 5);
             Quad(12, 0, 7, 12, 3, 7, 13, 3, 7, 13, 0, 7);
+            if (portal)
+            {
+                lines.Add("o room_portal");
+                Quad(12.4f, 0, 5, 12.4f, 0, 7, 12.6f, 3, 7, 12.6f, 3, 5);
+            }
             return lines;
+        }
+
+        // joining triangles into quads must not change the picture: a bumpy sheet with mixed colours, picture offsets and
+        // cut directions is written both ways, and both must decode to the same triangles
+        private static int TestQuads()
+        {
+            const int Size = 12;
+            var random = new Random(1);
+            var corners = new List<ArenaModelWriter.Corner>();
+            void Tri(ArenaModelWriter.Corner a, ArenaModelWriter.Corner b, ArenaModelWriter.Corner c) => corners.AddRange(new[] { a, b, c });
+            for (int x = 0; x < Size; x++)
+            {
+                for (int z = 0; z < Size; z++)
+                {
+                    int material = (x / 3 + z / 3) % 3 - 1;     // untextured, solid and see-through patches
+                    var shift = new Vector2(random.Next(-3, 4), random.Next(-3, 4));
+                    ArenaModelWriter.Corner At(int i, int j) => new(new Vector3(i, i < 6 ? i * 0.25f : MathF.Sin(i + j * 0.7f), j),
+                        new Vector3(x % 4 == 0 ? (i * 7 + j * 5) % 11 / 10f : 0.5f), material, new Vector2(i * 0.5f, j * 0.5f) + shift);
+                    ArenaModelWriter.Corner a = At(x, z), b = At(x, z + 1), c = At(x + 1, z + 1), d = At(x + 1, z);
+                    if (z % 5 == 4) d = d with { Color = new Vector3(0.1f) };   // corners that don't match along the cut
+                    if (random.Next(2) == 0) { Tri(a, b, c); Tri(c, d, a); }
+                    else { Tri(d, a, b); Tri(b, c, z % 5 == 4 ? d with { Color = Vector3.One } : d); }
+                }
+            }
+            // a dart (never a DS quad) and a triangle with a point on its side
+            ArenaModelWriter.Corner Flat(float x, float z) => new(new Vector3(x, 9, z), Vector3.One);
+            Tri(Flat(0, 0), Flat(4, 8), Flat(4, 2));
+            Tri(Flat(4, 2), Flat(4, 8), Flat(8, 0));
+            Tri(Flat(0, 20), Flat(0, 24), Flat(4, 20));
+            Tri(Flat(4, 20), Flat(0, 24), Flat(8, 20));
+
+            var pixels = Enumerable.Range(0, 64).Select(i => new TextureData((uint)(i % 2 == 0 ? 0x801F : 0xFC00), 255)).ToList();
+            ArenaModelWriter.TexMaterial Picture(string name, int alpha, RenderMode mode) => new()
+                { Name = name, Texture = new Texture(TextureFormat.DirectRgb, 8, 8), Data = pixels, Alpha = alpha, RenderMode = mode };
+            var materials = new[] { Picture("solid", 31, RenderMode.Normal), Picture("glass", 12, RenderMode.Translucent) };
+            string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
+            (DsCost Cost, List<string> Triangles) Written(bool quads)
+            {
+                string path = Path.Combine(dir, quads ? "quads_Model.bin" : "triangles_Model.bin");
+                File.WriteAllBytes(path, ArenaModelWriter.Write("quads", corners, materials, quads: quads).Model);
+                Model model = Read.ReadModelFile("quads", path, null);
+                return (DsBudget.ModelCost(model), model.Meshes.SelectMany(m => DecodedTriangles(model, m)).Order(StringComparer.Ordinal).ToList());
+            }
+            var plain = Written(false);
+            var joined = Written(true);
+            int count = corners.Count / 3;
+            bool same = plain.Triangles.Count == count && plain.Triangles.SequenceEqual(joined.Triangles);
+            bool ok = same && plain.Cost.Quads == 0 && plain.Cost.Triangles == count && joined.Cost.Quads > 0
+                && joined.Cost.Triangles + joined.Cost.Quads * 2 == count;
+            Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] joined quads: {count} triangles written as {joined.Cost.Quads} quads and "
+                + $"{joined.Cost.Triangles} triangles, {(same ? "the same" : "NOT the same")} picture");
+            // the dart and the point on a side, alone: nothing may join
+            corners.RemoveRange(0, corners.Count - 12);
+            DsCost odd = Written(true).Cost;
+            bool oddOk = odd.Quads == 0 && odd.Triangles == 4;
+            Console.WriteLine($"  [{(oddOk ? "PASS" : "FAIL")}] shapes that aren't quads: {odd.Triangles} triangles, {odd.Quads} quads");
+            return (ok ? 0 : 1) + (oddOk ? 0 : 1);
+        }
+
+        // a mesh's decoded triangles as text: material, then the corners from the smallest one on, with the picture's
+        // whole repeats taken out (a quad and its two triangles may start at different repeats)
+        private static IEnumerable<string> DecodedTriangles(Model model, Mesh mesh)
+        {
+            float[] v = DsDisplayList.Decode(model, mesh, isRoom: true);
+            const int Stride = DsDisplayList.Stride;
+            for (int t = 0; t < v.Length; t += Stride * 3)
+            {
+                float s = MathF.Floor(Math.Min(v[t + 10], Math.Min(v[t + Stride + 10], v[t + Stride * 2 + 10])));
+                float r = MathF.Floor(Math.Min(v[t + 11], Math.Min(v[t + Stride + 11], v[t + Stride * 2 + 11])));
+                string[] c = Enumerable.Range(0, 3).Select(k => string.Join(",", Enumerable.Range(0, Stride)
+                    .Select(i => v[t + k * Stride + i] - (i == 10 ? s : i == 11 ? r : 0)).Select(f => f.ToString("0.####", CultureInfo.InvariantCulture)))).ToArray();
+                int low = Enumerable.Range(0, 3).OrderBy(k => c[k], StringComparer.Ordinal).First();
+                yield return $"{model.Materials[mesh.MaterialId].Name}: {c[low]} | {c[(low + 1) % 3]} | {c[(low + 2) % 3]}";
+            }
         }
     }
 }
