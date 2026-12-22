@@ -498,8 +498,8 @@ namespace MphRead
             return lines;
         }
 
-        // joining triangles into quads must not change the picture: a bumpy sheet with mixed colours, picture offsets and
-        // cut directions is written both ways, and both must decode to the same triangles
+        // joining triangles into quads and strips must not change the picture: a bumpy sheet with mixed colours, picture
+        // offsets and cut directions is written both ways, and every point sampled on one must look the same on the other
         private static int TestQuads()
         {
             const int Size = 12;
@@ -532,43 +532,95 @@ namespace MphRead
                 { Name = name, Texture = new Texture(TextureFormat.DirectRgb, 8, 8), Data = pixels, Alpha = alpha, RenderMode = mode };
             var materials = new[] { Picture("solid", 31, RenderMode.Normal), Picture("glass", 12, RenderMode.Translucent) };
             string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
-            (DsCost Cost, List<string> Triangles) Written(bool quads)
+            (DsCost Cost, List<Drawn> Triangles) Written(bool quads)
             {
                 string path = Path.Combine(dir, quads ? "quads_Model.bin" : "triangles_Model.bin");
                 File.WriteAllBytes(path, ArenaModelWriter.Write("quads", corners, materials, quads: quads).Model);
                 Model model = Read.ReadModelFile("quads", path, null);
-                return (DsBudget.ModelCost(model), model.Meshes.SelectMany(m => DecodedTriangles(model, m)).Order(StringComparer.Ordinal).ToList());
+                return (DsBudget.ModelCost(model), model.Meshes.SelectMany(m => DrawnTriangles(model, m)).ToList());
             }
             var plain = Written(false);
             var joined = Written(true);
             int count = corners.Count / 3;
-            bool same = plain.Triangles.Count == count && plain.Triangles.SequenceEqual(joined.Triangles);
+            bool same = plain.Triangles.Count == count && joined.Triangles.Count == count
+                && plain.Triangles.All(t => t.SameIn(joined.Triangles)) && joined.Triangles.All(t => t.SameIn(plain.Triangles));
             bool ok = same && plain.Cost.Quads == 0 && plain.Cost.Triangles == count && joined.Cost.Quads > 0
                 && joined.Cost.Triangles + joined.Cost.Quads * 2 == count;
             Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] joined quads: {count} triangles written as {joined.Cost.Quads} quads and "
-                + $"{joined.Cost.Triangles} triangles, {(same ? "the same" : "NOT the same")} picture");
+                + $"{joined.Cost.Triangles} triangles, {plain.Cost.Sent} corners sent as {joined.Cost.Sent}, {(same ? "the same" : "NOT the same")} picture");
+            // a flat wall in one colour, cut every which way: 12 x 12 quads in 12 strips of 26 corners
+            var odds = corners.GetRange(corners.Count - 12, 12);
+            corners.Clear();
+            for (int x = 0; x < Size; x++)
+            {
+                for (int z = 0; z < Size; z++)
+                {
+                    ArenaModelWriter.Corner At(int i, int j) => new(new Vector3(i, 0, j), Vector3.One, 0, new Vector2(i * 0.25f, j * 0.25f));
+                    ArenaModelWriter.Corner a = At(x, z), b = At(x, z + 1), c = At(x + 1, z + 1), d = At(x + 1, z);
+                    if (random.Next(2) == 0) { Tri(a, b, c); Tri(c, d, a); }
+                    else { Tri(d, a, b); Tri(b, c, d); }
+                }
+            }
+            var wall = Written(false);
+            var strips = Written(true);
+            bool stripsOk = strips.Cost.Triangles + strips.Cost.Quads * 2 == Size * Size * 2 && strips.Cost.Sent < wall.Cost.Sent / 2
+                && wall.Triangles.All(t => t.SameIn(strips.Triangles)) && strips.Triangles.All(t => t.SameIn(wall.Triangles));
+            Console.WriteLine($"  [{(stripsOk ? "PASS" : "FAIL")}] strips: a wall of {Size * Size} quads, {wall.Cost.Sent} corners sent as {strips.Cost.Sent}, "
+                + $"{strips.Cost.Polygons} polygons");
             // the dart and the point on a side, alone: nothing may join
-            corners.RemoveRange(0, corners.Count - 12);
+            corners.Clear();
+            corners.AddRange(odds);
             DsCost odd = Written(true).Cost;
             bool oddOk = odd.Quads == 0 && odd.Triangles == 4;
             Console.WriteLine($"  [{(oddOk ? "PASS" : "FAIL")}] shapes that aren't quads: {odd.Triangles} triangles, {odd.Quads} quads");
-            return (ok ? 0 : 1) + (oddOk ? 0 : 1);
+            return (ok ? 0 : 1) + (stripsOk ? 0 : 1) + (oddOk ? 0 : 1);
         }
 
-        // a mesh's decoded triangles as text: material, then the corners from the smallest one on, with the picture's
-        // whole repeats taken out (a quad and its two triangles may start at different repeats)
-        private static IEnumerable<string> DecodedTriangles(Model model, Mesh mesh)
+        private static IEnumerable<Drawn> DrawnTriangles(Model model, Mesh mesh)
         {
             float[] v = DsDisplayList.Decode(model, mesh, isRoom: true);
             const int Stride = DsDisplayList.Stride;
             for (int t = 0; t < v.Length; t += Stride * 3)
             {
-                float s = MathF.Floor(Math.Min(v[t + 10], Math.Min(v[t + Stride + 10], v[t + Stride * 2 + 10])));
-                float r = MathF.Floor(Math.Min(v[t + 11], Math.Min(v[t + Stride + 11], v[t + Stride * 2 + 11])));
-                string[] c = Enumerable.Range(0, 3).Select(k => string.Join(",", Enumerable.Range(0, Stride)
-                    .Select(i => v[t + k * Stride + i] - (i == 10 ? s : i == 11 ? r : 0)).Select(f => f.ToString("0.####", CultureInfo.InvariantCulture)))).ToArray();
-                int low = Enumerable.Range(0, 3).OrderBy(k => c[k], StringComparer.Ordinal).First();
-                yield return $"{model.Materials[mesh.MaterialId].Name}: {c[low]} | {c[(low + 1) % 3]} | {c[(low + 2) % 3]}";
+                yield return new Drawn(mesh.MaterialId, Enumerable.Range(0, 3).Select(k => v[(t + k * Stride)..(t + (k + 1) * Stride)]).ToArray());
+            }
+        }
+
+        // a decoded triangle: its material and three corners of DsDisplayList.Stride numbers
+        private sealed record Drawn(int Material, float[][] Corners)
+        {
+            private Vector3 At(int k) => new(Corners[k][0], Corners[k][1], Corners[k][2]);
+            private Vector3 Cross => Vector3.Cross(At(1) - At(0), At(2) - At(0));
+
+            // the same place, colour, picture and facing at points over this triangle, somewhere in the others
+            public bool SameIn(List<Drawn> others)
+            {
+                foreach (Vector3 w in new Vector3[] { new(1 / 3f), new(0.8f, 0.1f, 0.1f), new(0.1f, 0.8f, 0.1f), new(0.1f, 0.1f, 0.8f), new(0.45f, 0.45f, 0.1f) })
+                {
+                    float[] point = Mix(w);
+                    if (!others.Any(o => o.Material == Material && o.Shows(point, Cross))) return false;
+                }
+                return true;
+            }
+
+            private float[] Mix(Vector3 w) => Enumerable.Range(0, DsDisplayList.Stride)
+                .Select(i => Corners[0][i] * w.X + Corners[1][i] * w.Y + Corners[2][i] * w.Z).ToArray();
+
+            private bool Shows(float[] point, Vector3 facing)
+            {
+                Vector3 n = Cross, p = new Vector3(point[0], point[1], point[2]) - At(0), e = At(1) - At(0), f = At(2) - At(0);
+                float area = n.LengthSquared;
+                if (area < 1e-12f || Vector3.Dot(n, facing) <= 0) return false;
+                float s = Vector3.Dot(Vector3.Cross(p, f), n) / area, t = Vector3.Dot(Vector3.Cross(e, p), n) / area;
+                if (s < -1e-3f || t < -1e-3f || s + t > 1.001f) return false;
+                float[] here = Mix(new Vector3(1 - s - t, s, t));
+                for (int i = 0; i < here.Length; i++)
+                {
+                    float off = here[i] - point[i];
+                    if (i is 10 or 11) off -= MathF.Round(off);     // a polygon may start at another whole repeat of the picture
+                    if (MathF.Abs(off) > (i < 3 ? 0.005f : 0.02f)) return false;
+                }
+                return true;
             }
         }
     }
