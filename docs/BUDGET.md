@@ -38,8 +38,31 @@ cd src\MphRead.Tools\bin\Debug\net9.0
 MphRead.Tools.exe -budget                      every room
 MphRead.Tools.exe -budget "Alinos Gateway"     one room and its ten busiest nodes (room or in-game name)
 MphRead.Tools.exe -budget csv budget.csv       every room as a CSV file for Excel
+MphRead.Tools.exe -budget import room.glb      a room made in Blender, built the way the map maker builds it
 MphRead.Tools.exe -budgettest                  checks the counter itself; needs no game files
 ```
+
+## Checking a room you made
+
+`-budget import <file>` reads a glTF, GLB, OBJ or Collada file, builds it with the map maker's own compiler and counts
+the result. Add `project=<new file>.shproj` to also save it as a map maker project, and `out=<folder>` to choose where
+the built room goes.
+
+- The map maker joins two triangles into one quad where they share an edge, are flat and convex, and have the same
+  colours and picture position at that edge. The picture doesn't change. An original room's quads mostly survive Blender
+  this way, but bent walls and uneven vertex colours stay triangles, so also compare a wrecked room with its original
+  exported and imported the same way.
+- The map maker's "Auto room portals" setting splits a room at anything it takes for a doorway, and is on in a new
+  project. Gaps in rubble can fool it, and each cut adds polygons: the wrecked Meditation Room went from 1,308 to
+  2,856. Add `portals=off` to build, count and save the room with the setting off. The whole room then draws at once,
+  so it has to stay under 2,048 polygons by itself.
+- To split a big room only at its real doorways, put a box or an Empty named `room_portal` (`room_portal_2`, ...) in each
+  one, as wide and high as the opening and thin along the way through, and use `portals=off`. The opening must be closed
+  all round: a portal the rooms join around is left out, with a note.
+- Textures count only what the room draws. A compiled map also holds the map maker's whole texture library.
+- A picture of your own is kept (up to 256 x 256). A picture that is still close to one of the game's textures is
+  replaced by the game's own, so a light edit does not show. The `picture:` lines say which ones that happened to.
+- The map maker's PUBLISH refuses a map whose imports reproduce a fifth or more of a game room (`MapGuard.cs`).
 
 ## Reading the numbers
 

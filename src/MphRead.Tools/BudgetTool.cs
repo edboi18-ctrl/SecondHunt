@@ -5,7 +5,12 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using MphRead.Formats;
+using MphRecomp.Arenas;
+using MphRecomp.Arenas.Editor;
 using MphRecomp.Render;
+using OpenTK.Mathematics;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace MphRead
 {
@@ -16,6 +21,10 @@ namespace MphRead
     //   -budget                      every room: polygons, vertices, the busiest node, texture and palette KiB
     //   -budget <room name>          one room, with its ten busiest nodes
     //   -budget csv <file>           every room, written as CSV (opens in Excel)
+    //   -budget import <mesh file> [out=<dir>] [project=<file.shproj>] [portals=off]
+    //                                a room made in Blender (glTF, GLB, OBJ, Collada), built the way the map maker's PLAY
+    //                                builds it and then counted; project= also saves it as a map maker project;
+    //                                portals=off builds and saves it with the map maker's auto room portals off
     //   -budgettest                  checks the counter on hand-made display lists (no game files needed)
     //
     // A room's whole-model numbers are an upper bound for one frame: the game draws only the nodes the camera can see
@@ -27,8 +36,14 @@ namespace MphRead
 
         public static void Run(string[] args)
         {
+            string startDir = Environment.CurrentDirectory;     // UseDesktopExtraction moves to the game's build folder
             if (!ToolPaths.UseDesktopExtraction())
             {
+                return;
+            }
+            if (args.Length >= 3 && args[1] == "import")
+            {
+                MeasureImport(args, startDir);
                 return;
             }
             if (args.Length >= 3 && args[1] == "csv")
@@ -195,6 +210,100 @@ namespace MphRead
             }
         }
 
+        private static void MeasureImport(string[] args, string startDir)
+        {
+            string file = Path.GetFullPath(args[2], startDir);
+            string Option(string name, string fallback)
+                => args.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.Ordinal))?[(name.Length + 1)..] ?? fallback;
+            string outDir = Path.GetFullPath(Option("out", Path.Combine(Path.GetTempPath(), "mph-budget-import")), startDir);
+            string project = Option("project", "");
+            string portals = Option("portals", "on");
+            if (portals != "on" && portals != "off")
+            {
+                Console.WriteLine($"portals={portals}: use portals=on or portals=off.");
+                Environment.ExitCode = 1;
+                return;
+            }
+
+            var library = TextureLibrary.Load();
+            MeshImport.GuardLibrary = library;
+            MapDocument doc = ImportDocument(file);
+            doc.AutoPortals = portals == "on";
+            if (project.Length > 0)
+            {
+                project = Path.GetFullPath(project, startDir);
+                if (File.Exists(project))
+                {
+                    Console.WriteLine($"{project} already exists: give project= a new name.");
+                    Environment.ExitCode = 1;
+                    return;
+                }
+                doc.Name = Path.GetFileNameWithoutExtension(project);
+                Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+                doc.Save(project);
+            }
+            // what became of each picture: an edit too close to the game's own texture is drawn as the original
+            foreach (string note in MeshImport.ImageNotes)
+            {
+                Console.WriteLine($"  picture: {note}");
+            }
+            if (MeshImport.ImageLine.Length > 0)
+            {
+                Console.WriteLine($"  {MeshImport.ImageLine}");
+            }
+            Model model = CompileImport(doc, library, outDir);
+            DsCost total = DsBudget.ModelCost(model);
+            (int tex, int pal, int textures) = DrawnTextures(model);
+            Console.WriteLine($"{Path.GetFileName(file)}, built by the map maker");
+            Console.WriteLine($"  polygons {total.Polygons} ({total.Triangles} triangles, {total.Quads} quads), "
+                + $"vertices sent {total.Sent}, unshared {total.Unshared}");
+            Console.WriteLine($"  textures drawn {Kib(tex)} KiB in {textures} textures, palettes {Kib(pal)} KiB  {Flag(total, tex)}");
+            Console.WriteLine($"  room portals {MapCompiler.LastPortals.Count} (auto room portals {portals})");
+            Console.WriteLine("  busiest nodes:");
+            foreach ((Node node, DsCost cost) in model.Nodes.Select(n => (n, DsBudget.NodeCost(model, n)))
+                .Where(p => p.Item2.Polygons > 0).OrderByDescending(p => p.Item2.Polygons).Take(10))
+            {
+                Console.WriteLine($"    {Trim(node.Name, 32),-32} {cost.Polygons,6} polys {cost.Sent,6} vertices sent");
+            }
+            if (project.Length > 0)
+            {
+                Console.WriteLine($"Saved the map maker project {project}");
+            }
+        }
+
+        // the file's pieces and named markers ("spawn" ...) on an empty map, where the file has them
+        private static MapDocument ImportDocument(string file)
+        {
+            var doc = new MapDocument { World = new BlockWorld() };
+            foreach (MeshImport.Piece piece in MeshImport.Load(file))
+            {
+                MeshImport.Register(piece);
+                doc.Markers.Add(new MapMarker { Kind = MapMarker.Mesh, Part = piece.Key, Room = Path.GetFileName(file) });
+            }
+            doc.Markers.AddRange(MeshImport.Things);
+            return doc;
+        }
+
+        private static Model CompileImport(MapDocument doc, TextureLibrary? library, string outDir)
+        {
+            MapMarker? spawn = doc.Markers.FirstOrDefault(m => m.Kind == MapMarker.Spawn);
+            Vector3 at = spawn == null ? Vector3.Zero : new Vector3(spawn.X, spawn.Y, spawn.Z);
+            string room = MapCompiler.Compile(doc.World, outDir, at, spawn?.Yaw ?? 0, library, autoPortals: doc.AutoPortals,
+                markers: doc.Markers);
+            return Read.GetRoomModelInstance(room).Model;
+        }
+
+        // a compiled map's model holds the whole texture library, so only what its meshes draw counts
+        private static (int Texture, int Palette, int Count) DrawnTextures(Model model)
+        {
+            Recolor recolor = model.Recolors[0];
+            var materials = model.Meshes.Select(m => model.Materials[m.MaterialId]).Where(m => m.TextureId >= 0).ToList();
+            var textures = materials.Select(m => m.TextureId).Distinct().ToList();
+            int tex = textures.Select(id => recolor.Textures[id]).Sum(t => DsBudget.TextureBytes(t.Width, t.Height, t.Format));
+            int pal = materials.Select(m => m.PaletteId).Where(id => id >= 0).Distinct().Sum(id => recolor.PaletteData[id].Count * 2);
+            return (tex, pal, textures.Count);
+        }
+
         private static void WriteCsv(List<RoomRow> rows, string path)
         {
             var sb = new StringBuilder();
@@ -273,8 +382,194 @@ namespace MphRead
             {
                 failed++;
             }
+            failed += TestImport();
+            failed += TestQuads();
             Console.WriteLine(failed == 0 ? "All budget checks passed." : $"{failed} budget check(s) failed.");
             Environment.ExitCode = failed == 0 ? 0 : 1;
+        }
+
+        // a made-up room through the map maker: a floor of two triangles with its own 16 x 16 picture, a wall of two without
+        // one, and a "spawn" marker shape. Stands in for the game's textures, so it needs no game files
+        private static int TestImport()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
+            Directory.CreateDirectory(dir);
+            using (var picture = new Image<Rgba32>(16, 16))
+            {
+                for (int i = 0; i < 256; i++)
+                {
+                    picture[i % 16, i / 16] = i % 2 == 0 ? new Rgba32(200, 40, 40) : new Rgba32(30, 30, 60);
+                }
+                picture.SaveAsPng(Path.Combine(dir, "floor.png"));
+            }
+            File.WriteAllText(Path.Combine(dir, "room.mtl"), "newmtl floor\nmap_Kd floor.png\nnewmtl wall\n");
+            string file = Path.Combine(dir, "room.obj");
+            File.WriteAllLines(file, new[]
+            {
+                "mtllib room.mtl",
+                "v 0 0 0", "v 0 0 8", "v 8 0 8", "v 8 0 0", "v 0 4 0", "v 8 4 0", "v 4 1 4", "v 4 1 5", "v 5 1 4",
+                "vt 0 0", "vt 0 1", "vt 1 1", "vt 1 0",
+                "o floor", "usemtl floor", "f 1/1 2/2 3/3", "f 1/1 3/3 4/4",
+                "o back", "usemtl floor", "f 1/1 4/2 6/3", "f 1/1 6/3 5/4",
+                "o spawn", "usemtl wall", "f 7 8 9"
+            });
+            // two closed rooms joined by a doorway, which auto room portals split and portals=off leaves whole
+            string doorway = Path.Combine(dir, "doorway.obj");
+            File.WriteAllLines(doorway, DoorwayRooms());
+            _ = Paths.AllPaths;     // no game files: empty paths, so reading the compiled room does not throw
+            MeshImport.GameTextures.Source = () => Array.Empty<(string, int, int, byte[])>();
+            MeshImport.GameTextures.Reset();
+            MapDocument doc = ImportDocument(file);
+            Model model = CompileImport(doc, null, Path.Combine(dir, "room"));
+            int read = MeshImport.ImagesRead, missing = MeshImport.ImagesMissing;
+            MapDocument split = ImportDocument(doorway);
+            CompileImport(split, null, Path.Combine(dir, "split"));
+            int portalsOn = MapCompiler.LastPortals.Count;
+            split.AutoPortals = false;
+            CompileImport(split, null, Path.Combine(dir, "whole"));
+            int portalsOff = MapCompiler.LastPortals.Count;
+            // the same rooms with the doorway marked in Blender: a box named "room_portal"
+            string marked = Path.Combine(dir, "marked.obj");
+            File.WriteAllLines(marked, DoorwayRooms(portal: true));
+            MapDocument placed = ImportDocument(marked);
+            placed.AutoPortals = false;
+            CompileImport(placed, null, Path.Combine(dir, "marked"));
+            int portalsPlaced = MapCompiler.LastPortals.Count;
+            MeshImport.GameTextures.Source = null;
+            MeshImport.GameTextures.Reset();
+
+            DsCost cost = DsBudget.ModelCost(model);
+            int spawns = doc.Markers.Count(m => m.Kind == MapMarker.Spawn);
+            bool pictured = read == 1 && missing == 0;
+            bool ok = cost.Polygons == 2 && cost.Quads == 2 && spawns == 1 && pictured;
+            Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] imported room: {cost.Polygons} polygons, {spawns} spawn, "
+                + $"{read} pictures" + (ok ? "" : " (expected 2 quads, 1, 1)"));
+            // the floor's 16 x 16 picture has two colours; a compiled map may also draw a plain texture on the wall
+            (int tex, _, int count) = DrawnTextures(model);
+            bool texOk = count >= 1 && tex >= DsBudget.TextureBytes(16, 16, TextureFormat.Palette4Bit);
+            Console.WriteLine($"  [{(texOk ? "PASS" : "FAIL")}] imported room's textures: {tex} bytes in {count}");
+            bool portalsOk = portalsOn > 0 && portalsOff == 0 && portalsPlaced == 1;
+            Console.WriteLine($"  [{(portalsOk ? "PASS" : "FAIL")}] doorway: {portalsOn} room portals, {portalsOff} with portals=off, "
+                + $"{portalsPlaced} from a room_portal box" + (portalsOk ? "" : " (expected some, 0, 1)"));
+            return (ok ? 0 : 1) + (texOk ? 0 : 1) + (portalsOk ? 0 : 1);
+        }
+
+        // two 12 x 12 rooms, 6 high, side by side along x; the wall between them has a doorway 2 wide and 3 high
+        private static List<string> DoorwayRooms(bool portal = false)
+        {
+            var lines = new List<string> { "o rooms" };
+            int count = 0;
+            void Quad(params float[] p)
+            {
+                for (int i = 0; i < 12; i += 3)
+                {
+                    lines.Add(FormattableString.Invariant($"v {p[i]} {p[i + 1]} {p[i + 2]}"));
+                }
+                lines.Add($"f {count + 1} {count + 2} {count + 3}");
+                lines.Add($"f {count + 1} {count + 3} {count + 4}");
+                count += 4;
+            }
+            for (int x = 0; x <= 13; x += 13)
+            {
+                Quad(x, 0, 0, x, 0, 12, x + 12, 0, 12, x + 12, 0, 0);
+                Quad(x, 6, 0, x + 12, 6, 0, x + 12, 6, 12, x, 6, 12);
+                Quad(x, 0, 0, x + 12, 0, 0, x + 12, 6, 0, x, 6, 0);
+                Quad(x, 0, 12, x, 6, 12, x + 12, 6, 12, x + 12, 0, 12);
+            }
+            Quad(0, 0, 0, 0, 6, 0, 0, 6, 12, 0, 0, 12);
+            Quad(25, 0, 0, 25, 0, 12, 25, 6, 12, 25, 6, 0);
+            // the dividing wall's two faces, around the doorway
+            Quad(12, 0, 0, 12, 0, 5, 12, 6, 5, 12, 6, 0);
+            Quad(12, 0, 7, 12, 0, 12, 12, 6, 12, 12, 6, 7);
+            Quad(12, 3, 5, 12, 3, 7, 12, 6, 7, 12, 6, 5);
+            Quad(13, 0, 0, 13, 6, 0, 13, 6, 5, 13, 0, 5);
+            Quad(13, 0, 7, 13, 6, 7, 13, 6, 12, 13, 0, 12);
+            Quad(13, 3, 5, 13, 6, 5, 13, 6, 7, 13, 3, 7);
+            // the doorway's floor, lintel and sides
+            Quad(12, 0, 5, 12, 0, 7, 13, 0, 7, 13, 0, 5);
+            Quad(12, 3, 5, 13, 3, 5, 13, 3, 7, 12, 3, 7);
+            Quad(12, 0, 5, 13, 0, 5, 13, 3, 5, 12, 3, 5);
+            Quad(12, 0, 7, 12, 3, 7, 13, 3, 7, 13, 0, 7);
+            if (portal)
+            {
+                lines.Add("o room_portal");
+                Quad(12.4f, 0, 5, 12.4f, 0, 7, 12.6f, 3, 7, 12.6f, 3, 5);
+            }
+            return lines;
+        }
+
+        // joining triangles into quads must not change the picture: a bumpy sheet with mixed colours, picture offsets and
+        // cut directions is written both ways, and both must decode to the same triangles
+        private static int TestQuads()
+        {
+            const int Size = 12;
+            var random = new Random(1);
+            var corners = new List<ArenaModelWriter.Corner>();
+            void Tri(ArenaModelWriter.Corner a, ArenaModelWriter.Corner b, ArenaModelWriter.Corner c) => corners.AddRange(new[] { a, b, c });
+            for (int x = 0; x < Size; x++)
+            {
+                for (int z = 0; z < Size; z++)
+                {
+                    int material = (x / 3 + z / 3) % 3 - 1;     // untextured, solid and see-through patches
+                    var shift = new Vector2(random.Next(-3, 4), random.Next(-3, 4));
+                    ArenaModelWriter.Corner At(int i, int j) => new(new Vector3(i, i < 6 ? i * 0.25f : MathF.Sin(i + j * 0.7f), j),
+                        new Vector3(x % 4 == 0 ? (i * 7 + j * 5) % 11 / 10f : 0.5f), material, new Vector2(i * 0.5f, j * 0.5f) + shift);
+                    ArenaModelWriter.Corner a = At(x, z), b = At(x, z + 1), c = At(x + 1, z + 1), d = At(x + 1, z);
+                    if (z % 5 == 4) d = d with { Color = new Vector3(0.1f) };   // corners that don't match along the cut
+                    if (random.Next(2) == 0) { Tri(a, b, c); Tri(c, d, a); }
+                    else { Tri(d, a, b); Tri(b, c, z % 5 == 4 ? d with { Color = Vector3.One } : d); }
+                }
+            }
+            // a dart (never a DS quad) and a triangle with a point on its side
+            ArenaModelWriter.Corner Flat(float x, float z) => new(new Vector3(x, 9, z), Vector3.One);
+            Tri(Flat(0, 0), Flat(4, 8), Flat(4, 2));
+            Tri(Flat(4, 2), Flat(4, 8), Flat(8, 0));
+            Tri(Flat(0, 20), Flat(0, 24), Flat(4, 20));
+            Tri(Flat(4, 20), Flat(0, 24), Flat(8, 20));
+
+            var pixels = Enumerable.Range(0, 64).Select(i => new TextureData((uint)(i % 2 == 0 ? 0x801F : 0xFC00), 255)).ToList();
+            ArenaModelWriter.TexMaterial Picture(string name, int alpha, RenderMode mode) => new()
+                { Name = name, Texture = new Texture(TextureFormat.DirectRgb, 8, 8), Data = pixels, Alpha = alpha, RenderMode = mode };
+            var materials = new[] { Picture("solid", 31, RenderMode.Normal), Picture("glass", 12, RenderMode.Translucent) };
+            string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
+            (DsCost Cost, List<string> Triangles) Written(bool quads)
+            {
+                string path = Path.Combine(dir, quads ? "quads_Model.bin" : "triangles_Model.bin");
+                File.WriteAllBytes(path, ArenaModelWriter.Write("quads", corners, materials, quads: quads).Model);
+                Model model = Read.ReadModelFile("quads", path, null);
+                return (DsBudget.ModelCost(model), model.Meshes.SelectMany(m => DecodedTriangles(model, m)).Order(StringComparer.Ordinal).ToList());
+            }
+            var plain = Written(false);
+            var joined = Written(true);
+            int count = corners.Count / 3;
+            bool same = plain.Triangles.Count == count && plain.Triangles.SequenceEqual(joined.Triangles);
+            bool ok = same && plain.Cost.Quads == 0 && plain.Cost.Triangles == count && joined.Cost.Quads > 0
+                && joined.Cost.Triangles + joined.Cost.Quads * 2 == count;
+            Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] joined quads: {count} triangles written as {joined.Cost.Quads} quads and "
+                + $"{joined.Cost.Triangles} triangles, {(same ? "the same" : "NOT the same")} picture");
+            // the dart and the point on a side, alone: nothing may join
+            corners.RemoveRange(0, corners.Count - 12);
+            DsCost odd = Written(true).Cost;
+            bool oddOk = odd.Quads == 0 && odd.Triangles == 4;
+            Console.WriteLine($"  [{(oddOk ? "PASS" : "FAIL")}] shapes that aren't quads: {odd.Triangles} triangles, {odd.Quads} quads");
+            return (ok ? 0 : 1) + (oddOk ? 0 : 1);
+        }
+
+        // a mesh's decoded triangles as text: material, then the corners from the smallest one on, with the picture's
+        // whole repeats taken out (a quad and its two triangles may start at different repeats)
+        private static IEnumerable<string> DecodedTriangles(Model model, Mesh mesh)
+        {
+            float[] v = DsDisplayList.Decode(model, mesh, isRoom: true);
+            const int Stride = DsDisplayList.Stride;
+            for (int t = 0; t < v.Length; t += Stride * 3)
+            {
+                float s = MathF.Floor(Math.Min(v[t + 10], Math.Min(v[t + Stride + 10], v[t + Stride * 2 + 10])));
+                float r = MathF.Floor(Math.Min(v[t + 11], Math.Min(v[t + Stride + 11], v[t + Stride * 2 + 11])));
+                string[] c = Enumerable.Range(0, 3).Select(k => string.Join(",", Enumerable.Range(0, Stride)
+                    .Select(i => v[t + k * Stride + i] - (i == 10 ? s : i == 11 ? r : 0)).Select(f => f.ToString("0.####", CultureInfo.InvariantCulture)))).ToArray();
+                int low = Enumerable.Range(0, 3).OrderBy(k => c[k], StringComparer.Ordinal).First();
+                yield return $"{model.Materials[mesh.MaterialId].Name}: {c[low]} | {c[(low + 1) % 3]} | {c[(low + 2) % 3]}";
+            }
         }
     }
 }
