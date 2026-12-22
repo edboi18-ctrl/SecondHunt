@@ -20,9 +20,10 @@ namespace MphRead
     //   -budget                      every room: polygons, vertices, the busiest node, texture and palette KiB
     //   -budget <room name>          one room, with its ten busiest nodes
     //   -budget csv <file>           every room, written as CSV (opens in Excel)
-    //   -budget import <mesh file> [out=<dir>] [project=<file.shproj>]
+    //   -budget import <mesh file> [out=<dir>] [project=<file.shproj>] [portals=off]
     //                                a room made in Blender (glTF, GLB, OBJ, Collada), built the way the map maker's PLAY
-    //                                builds it and then counted; project= also saves it as a map maker project
+    //                                builds it and then counted; project= also saves it as a map maker project;
+    //                                portals=off builds and saves it with the map maker's auto room portals off
     //   -budgettest                  checks the counter on hand-made display lists (no game files needed)
     //
     // A room's whole-model numbers are an upper bound for one frame: the game draws only the nodes the camera can see
@@ -215,10 +216,18 @@ namespace MphRead
                 => args.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.Ordinal))?[(name.Length + 1)..] ?? fallback;
             string outDir = Path.GetFullPath(Option("out", Path.Combine(Path.GetTempPath(), "mph-budget-import")), startDir);
             string project = Option("project", "");
+            string portals = Option("portals", "on");
+            if (portals != "on" && portals != "off")
+            {
+                Console.WriteLine($"portals={portals}: use portals=on or portals=off.");
+                Environment.ExitCode = 1;
+                return;
+            }
 
             var library = TextureLibrary.Load();
             MeshImport.GuardLibrary = library;
             MapDocument doc = ImportDocument(file);
+            doc.AutoPortals = portals == "on";
             if (project.Length > 0)
             {
                 project = Path.GetFullPath(project, startDir);
@@ -248,7 +257,7 @@ namespace MphRead
             Console.WriteLine($"  polygons {total.Polygons} ({total.Triangles} triangles, {total.Quads} quads), "
                 + $"vertices sent {total.Sent}, unshared {total.Unshared}");
             Console.WriteLine($"  textures drawn {Kib(tex)} KiB in {textures} textures, palettes {Kib(pal)} KiB  {Flag(total, tex)}");
-            Console.WriteLine($"  room portals {MapCompiler.LastPortals.Count}");
+            Console.WriteLine($"  room portals {MapCompiler.LastPortals.Count} (auto room portals {portals})");
             Console.WriteLine("  busiest nodes:");
             foreach ((Node node, DsCost cost) in model.Nodes.Select(n => (n, DsBudget.NodeCost(model, n)))
                 .Where(p => p.Item2.Polygons > 0).OrderByDescending(p => p.Item2.Polygons).Take(10))
@@ -402,25 +411,77 @@ namespace MphRead
                 "o back", "usemtl wall", "f 1 4 6", "f 1 6 5",
                 "o spawn", "usemtl wall", "f 7 8 9"
             });
+            // two closed rooms joined by a doorway, which auto room portals split and portals=off leaves whole
+            string doorway = Path.Combine(dir, "doorway.obj");
+            File.WriteAllLines(doorway, DoorwayRooms());
             _ = Paths.AllPaths;     // no game files: empty paths, so reading the compiled room does not throw
             MeshImport.GameTextures.Source = () => Array.Empty<(string, int, int, byte[])>();
             MeshImport.GameTextures.Reset();
             MapDocument doc = ImportDocument(file);
             Model model = CompileImport(doc, null, Path.Combine(dir, "room"));
+            int read = MeshImport.ImagesRead, missing = MeshImport.ImagesMissing;
+            MapDocument split = ImportDocument(doorway);
+            CompileImport(split, null, Path.Combine(dir, "split"));
+            int portalsOn = MapCompiler.LastPortals.Count;
+            split.AutoPortals = false;
+            CompileImport(split, null, Path.Combine(dir, "whole"));
+            int portalsOff = MapCompiler.LastPortals.Count;
             MeshImport.GameTextures.Source = null;
             MeshImport.GameTextures.Reset();
 
             DsCost cost = DsBudget.ModelCost(model);
             int spawns = doc.Markers.Count(m => m.Kind == MapMarker.Spawn);
-            bool pictured = MeshImport.ImagesRead == 1 && MeshImport.ImagesMissing == 0;
+            bool pictured = read == 1 && missing == 0;
             bool ok = cost.Polygons == 4 && spawns == 1 && pictured;
             Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] imported room: {cost.Polygons} polygons, {spawns} spawn, "
-                + $"{MeshImport.ImagesRead} pictures" + (ok ? "" : " (expected 4, 1, 1)"));
+                + $"{read} pictures" + (ok ? "" : " (expected 4, 1, 1)"));
             // the floor's 16 x 16 picture has two colours; a compiled map may also draw a plain texture on the wall
             (int tex, _, int count) = DrawnTextures(model);
             bool texOk = count >= 1 && tex >= DsBudget.TextureBytes(16, 16, TextureFormat.Palette4Bit);
             Console.WriteLine($"  [{(texOk ? "PASS" : "FAIL")}] imported room's textures: {tex} bytes in {count}");
-            return (ok ? 0 : 1) + (texOk ? 0 : 1);
+            bool portalsOk = portalsOn > 0 && portalsOff == 0;
+            Console.WriteLine($"  [{(portalsOk ? "PASS" : "FAIL")}] doorway: {portalsOn} room portals, {portalsOff} with portals=off"
+                + (portalsOk ? "" : " (expected some, 0)"));
+            return (ok ? 0 : 1) + (texOk ? 0 : 1) + (portalsOk ? 0 : 1);
+        }
+
+        // two 12 x 12 rooms, 6 high, side by side along x; the wall between them has a doorway 2 wide and 3 high
+        private static List<string> DoorwayRooms()
+        {
+            var lines = new List<string> { "o rooms" };
+            int count = 0;
+            void Quad(params float[] p)
+            {
+                for (int i = 0; i < 12; i += 3)
+                {
+                    lines.Add(FormattableString.Invariant($"v {p[i]} {p[i + 1]} {p[i + 2]}"));
+                }
+                lines.Add($"f {count + 1} {count + 2} {count + 3}");
+                lines.Add($"f {count + 1} {count + 3} {count + 4}");
+                count += 4;
+            }
+            for (int x = 0; x <= 13; x += 13)
+            {
+                Quad(x, 0, 0, x, 0, 12, x + 12, 0, 12, x + 12, 0, 0);
+                Quad(x, 6, 0, x + 12, 6, 0, x + 12, 6, 12, x, 6, 12);
+                Quad(x, 0, 0, x + 12, 0, 0, x + 12, 6, 0, x, 6, 0);
+                Quad(x, 0, 12, x, 6, 12, x + 12, 6, 12, x + 12, 0, 12);
+            }
+            Quad(0, 0, 0, 0, 6, 0, 0, 6, 12, 0, 0, 12);
+            Quad(25, 0, 0, 25, 0, 12, 25, 6, 12, 25, 6, 0);
+            // the dividing wall's two faces, around the doorway
+            Quad(12, 0, 0, 12, 0, 5, 12, 6, 5, 12, 6, 0);
+            Quad(12, 0, 7, 12, 0, 12, 12, 6, 12, 12, 6, 7);
+            Quad(12, 3, 5, 12, 3, 7, 12, 6, 7, 12, 6, 5);
+            Quad(13, 0, 0, 13, 6, 0, 13, 6, 5, 13, 0, 5);
+            Quad(13, 0, 7, 13, 6, 7, 13, 6, 12, 13, 0, 12);
+            Quad(13, 3, 5, 13, 6, 5, 13, 6, 7, 13, 3, 7);
+            // the doorway's floor, lintel and sides
+            Quad(12, 0, 5, 12, 0, 7, 13, 0, 7, 13, 0, 5);
+            Quad(12, 3, 5, 13, 3, 5, 13, 3, 7, 12, 3, 7);
+            Quad(12, 0, 5, 13, 0, 5, 13, 3, 5, 12, 3, 5);
+            Quad(12, 0, 7, 12, 3, 7, 13, 3, 7, 13, 0, 7);
+            return lines;
         }
     }
 }

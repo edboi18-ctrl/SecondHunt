@@ -50,6 +50,10 @@ the built room goes.
 
 - The map maker draws triangles only. An original room's quads become two polygons each, so compare a wrecked room with
   its original exported and imported the same way, not only with the `-budget <room>` number.
+- The map maker's "Auto room portals" setting splits a room at anything it takes for a doorway, and is on in a new
+  project. Gaps in rubble can fool it, and each cut adds polygons: the wrecked Meditation Room went from 1,308 to
+  2,856. Add `portals=off` to build, count and save the room with the setting off. The whole room then draws at once,
+  so it has to stay under 2,048 polygons by itself.
 - Textures count only what the room draws. A compiled map also holds the map maker's whole texture library.
 - A picture of your own is kept (up to 256 x 256). A picture that is still close to one of the game's textures is
   replaced by the game's own, so a light edit does not show. The `picture:` lines say which ones that happened to.
