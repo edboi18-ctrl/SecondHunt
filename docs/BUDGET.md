@@ -52,6 +52,8 @@ the built room goes.
   colours and picture position at that edge. The picture doesn't change. An original room's quads mostly survive Blender
   this way, but bent walls and uneven vertex colours stay triangles, so also compare a wrecked room with its original
   exported and imported the same way.
+- Neighbouring polygons with matching corners go into strips, which send the corners they share once. The DS keeps 6,144
+  corners a frame as well as 2,048 polygons, so both numbers matter.
 - The map maker's "Auto room portals" setting splits a room at anything it takes for a doorway, and is on in a new
   project. Gaps in rubble can fool it, and each cut adds polygons: the wrecked Meditation Room went from 1,308 to
   2,856. Add `portals=off` to build, count and save the room with the setting off. The whole room then draws at once,

@@ -41,7 +41,8 @@ namespace MphRecomp.Arenas
         // corners: 3 per triangle, in MPH units. Returns (model file, animation file).
         // parts (map maker room portals): a room part per triangle, 0..partCount-1; each part gets its own room node
         // ("rmMain", then RoomParts.PartName) over its own geometry node. Null: the one part, written as before.
-        // quads: pairs of triangles that make a flat quad are written as one DS quad (QuadPairs), which draws the same.
+        // quads: pairs of triangles that make a flat quad are written as one DS quad (QuadPairs), and neighbours
+        // as strips (Strips); both draw the same.
         public static (byte[] Model, byte[] Anim) Write(string name, IReadOnlyList<Corner> corners, IReadOnlyList<TexMaterial>? texMaterials = null,
             IReadOnlyList<int>? parts = null, int partCount = 1, bool quads = false)
         {
@@ -115,25 +116,25 @@ namespace MphRecomp.Arenas
                 }
                 // see-through triangles stay as they are: joining two would change the order they blend in
                 bool join = quads && (m < 0 || texMaterials[m].Alpha == 31 && texMaterials[m].RenderMode != RenderMode.Translucent);
-                List<int[]> polys = join ? QuadPairs(corners, tris, width, height, scale)
-                    : tris.Select(t => new[] { t * 3, t * 3 + 1, t * 3 + 2 }).ToList();
+                List<Primitive> polys = join ? Strips(corners, QuadPairs(corners, tris, width, height, scale, out Dictionary<int, int> same), same, width, height)
+                    : tris.Select(t => new Primitive(0, new[] { t * 3, t * 3 + 1, t * 3 + 2 })).ToList();
                 for (int first = 0, last; first < polys.Count; first = last)
                 {
                     last = first;
-                    for (int sent = 0; last < polys.Count && sent + polys[last].Length <= CornersPerMesh; last++) sent += polys[last].Length;
+                    for (int sent = 0; last < polys.Count && sent + polys[last].Corners.Length <= CornersPerMesh; last++) sent += polys[last].Corners.Length;
                     var list = new List<RenderInstruction>();
                     uint lastColor = uint.MaxValue;
-                    int size = 0;
+                    uint? type = null;
                     for (int n = first; n < last; n++)
                     {
-                        int[] poly = polys[n];
-                        if (poly.Length != size)
+                        (uint polyType, int[] poly) = polys[n];
+                        if (polyType != type || polyType >= 2)      // single triangles and quads share a BEGIN, each strip has its own
                         {
-                            if (size != 0) list.Add(new RenderInstruction(InstructionCode.END_VTXS));
-                            size = poly.Length;
-                            list.Add(new RenderInstruction(InstructionCode.BEGIN_VTXS, size == 4 ? 1u : 0u));
+                            if (type != null) list.Add(new RenderInstruction(InstructionCode.END_VTXS));
+                            type = polyType;
+                            list.Add(new RenderInstruction(InstructionCode.BEGIN_VTXS, polyType));
                         }
-                        // whole repeats cancelled per polygon so the texel coordinates stay small
+                        // whole repeats cancelled per polygon or strip so the texel coordinates stay small
                         float u0 = 0, v0 = 0;
                         if (m >= 0)
                         {

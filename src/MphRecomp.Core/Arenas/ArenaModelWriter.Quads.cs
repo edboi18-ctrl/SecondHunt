@@ -7,15 +7,19 @@ namespace MphRecomp.Arenas
 {
     // The DS draws quads as one polygon each, and MPH's own rooms are mostly quads, but imported meshes arrive as
     // triangles. Two triangles that share an edge and make a flat, convex quad with matching corners are written as one
-    // quad here, so a room keeps its polygon count through Blender and back.
+    // quad here, so a room keeps its polygon count through Blender and back. Neighbouring polygons then go into strips,
+    // which send (and keep in the DS's 6,144-vertex memory) the corners they share once.
     public static partial class ArenaModelWriter
     {
         const float FlatNormals = 0.9998f;      // the two triangles' normals at most about 1 degree apart
         const int TexelsMax = 2047;             // a texture coordinate's range (12.4 fixed point)
 
+        // a BEGIN_VTXS type and the corners sent for it: 0 one triangle, 1 one quad, 2 a triangle strip, 3 a quad strip
+        internal readonly record struct Primitive(uint Type, int[] Corners);
+
         // The triangles of one mesh group as polygons: 3 or 4 corner indices each. A quad starts at its shared edge, so
         // the renderer's split (0,1,2) (0,2,3) gives back the two triangles and the picture doesn't change.
-        static List<int[]> QuadPairs(IReadOnlyList<Corner> corners, List<int> tris, int width, int height, int scale)
+        static List<int[]> QuadPairs(IReadOnlyList<Corner> corners, List<int> tris, int width, int height, int scale, out Dictionary<int, int> sameCorner)
         {
             // what the DS would read for a corner: two corners are the same only when all of it is
             (uint, uint, uint, uint, int, int) Key(int i)
@@ -25,6 +29,7 @@ namespace MphRecomp.Arenas
                     Channel(c.Color.X) | Channel(c.Color.Y) << 5 | Channel(c.Color.Z) << 10,
                     c.Material < 0 ? 0 : (int)MathF.Round(c.Uv.X * width * 16), c.Material < 0 ? 0 : (int)MathF.Round(c.Uv.Y * height * 16));
             }
+            sameCorner = new Dictionary<int, int>();      // corner index -> the same number for matching corners
             var ids = new Dictionary<(uint, uint, uint, uint, int, int), int>();
             var id = new int[tris.Count * 3];
             var normals = new Vector3[tris.Count];
@@ -36,6 +41,7 @@ namespace MphRecomp.Arenas
                     var key = Key(t + k);
                     if (!ids.TryGetValue(key, out int v)) ids[key] = v = ids.Count;
                     id[n * 3 + k] = v;
+                    sameCorner[t + k] = v;
                 }
                 Vector3 cross = Vector3.Cross(corners[t + 1].Position - corners[t].Position, corners[t + 2].Position - corners[t].Position);
                 normals[n] = cross.LengthSquared > 1e-12f ? cross.Normalized() : Vector3.Zero;
