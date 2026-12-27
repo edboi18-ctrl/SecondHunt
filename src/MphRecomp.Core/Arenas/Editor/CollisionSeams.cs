@@ -17,6 +17,19 @@ namespace MphRecomp.Arenas.Editor
         const double PlaneEps = 1e-3;       // two faces in one plane: |d1 + d2| (world units)
         const double NormalDot = -0.99999;  // and opposite normals
         const double MinArea = 1e-5;        // pieces smaller than this are left out (a 3 mm square)
+        public const float SliverWidth = 0.005f;    // mesh triangles thinner than this take no part in the collision
+
+        // a hair-thin triangle, measured with its corners as the collision file stores them (whole 1/4096s, cut towards 0:
+        // Fixed.ToInt). With its three corners on one line no edge ends the face lengthwise, and the game's edge test lets
+        // 0.03125 past each side (CollisionDetection.CheckSphereBetweenPoints), so it blocks hunters as an invisible strip 6
+        // cm wide that runs on past its own ends. The faces beside it reach over the gap it leaves by that same margin
+        public static bool IsSliver(in BlockMesher.Tri t)
+        {
+            static Vector3d Stored(Vector3 v) => new Vector3d((int)(v.X * 4096), (int)(v.Y * 4096), (int)(v.Z * 4096)) / 4096;
+            Vector3d a = Stored(t.A), b = Stored(t.B), c = Stored(t.C);
+            double longest = Math.Max((b - a).Length, Math.Max((c - b).Length, (a - c).Length));
+            return Vector3d.Cross(b - a, c - a).Length <= SliverWidth * longest;
+        }
 
         // tris[0..closed) are the closed pieces' faces; the rest are passed through unchanged after them. kept: how many
         // faces the closed part has now (the caller's wall test counts with it).

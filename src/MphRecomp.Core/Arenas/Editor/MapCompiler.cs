@@ -66,7 +66,7 @@ namespace MphRecomp.Arenas.Editor
             public List<BlockMesher.Tri> Drawn = new();                 // with the map's light in their corners; texture library ids
             public List<CollisionDataEditor> Collision = new();         // the faces' flags (surface, friction, presets) set
             public List<bool> Wall = new();                             // per Collision entry: an opaque solid face (closes a room part)
-            public List<(Vector3 A, Vector3 B, Vector3 C)> ExtraWalls = new();   // walls left out of the collision (perfRenderOnly)
+            public List<(Vector3 A, Vector3 B, Vector3 C)> ExtraWalls = new();   // walls left out of the collision (perfRenderOnly, hair-thin mesh triangles)
             public List<(Vector3 Min, Vector3 Max)> MeshWater = new();  // E7a water meshes' swim boxes
             public Vector3 Min = new(float.MaxValue), Max = new(float.MinValue);
             public int Faces, LavaFaces, PresetFaces;
@@ -148,7 +148,17 @@ namespace MphRecomp.Arenas.Editor
                 return true;
             }
             collided = CollisionFaces(collided, closedFaces, markers, out int closedKept, log: true);
-            int wallFaces = closedKept + tris.Count - closedFaces;
+            // the mesh slivers CollisionFaces left out: still walls to the room portals
+            int solidSlivers = 0;
+            foreach (BlockMesher.Tri t in meshes?.Solid ?? new List<BlockMesher.Tri>())
+            {
+                if (!CollisionSeams.IsSliver(t)) continue;
+                solidSlivers++;
+                if (Blocks(t)) baked.ExtraWalls.Add((t.A, t.B, t.C));
+                baked.Min = Vector3.ComponentMin(baked.Min, Vector3.ComponentMin(t.A, Vector3.ComponentMin(t.B, t.C)));
+                baked.Max = Vector3.ComponentMax(baked.Max, Vector3.ComponentMax(t.A, Vector3.ComponentMax(t.B, t.C)));
+            }
+            int wallFaces = closedKept + tris.Count - closedFaces - solidSlivers;
             int triIndex = 0;
             foreach (BlockMesher.Tri t in collided)
             {
@@ -215,7 +225,8 @@ namespace MphRecomp.Arenas.Editor
         // collision where they cover each other (matter on both sides; the pair's top edge caught the ball); (2) flat
         // strips laid out again as few big rectangles (the game pushes a hunter off a neighbouring polygon's edge, so thin
         // strips pushed Samus along a cut's edge). Faces players pass (hologram, shoot-through) take no part in (1), faces
-        // under a preset volume keep their own in (2) (the presets go by each face's middle). Bake and the editor's
+        // under a preset volume keep their own in (2) (the presets go by each face's middle); (3) mesh triangles too thin to
+        // collide with properly are left out (CollisionSeams.IsSliver; still drawn). Bake and the editor's
         // collision count both use it. closedKept: how many faces the closed part has now (they stay first)
         public static List<BlockMesher.Tri> CollisionFaces(List<BlockMesher.Tri> collided, int closed, IReadOnlyList<MapMarker>? markers, out int closedKept,
             bool log = false)
@@ -230,6 +241,14 @@ namespace MphRecomp.Arenas.Editor
                 Vector3 lo = Vector3.ComponentMin(t.A, Vector3.ComponentMin(t.B, t.C)), hi = Vector3.ComponentMax(t.A, Vector3.ComponentMax(t.B, t.C));
                 return !boxes.Any(b => lo.X <= b.Max.X && hi.X >= b.Min.X && lo.Y <= b.Max.Y && hi.Y >= b.Min.Y && lo.Z <= b.Max.Z && hi.Z >= b.Min.Z);
             }, out closedKept, out int before, out int after);
+            var faces = new List<BlockMesher.Tri>(collided.Count);
+            for (int i = 0; i < collided.Count; i++)
+            {
+                if (i < closedKept || !CollisionSeams.IsSliver(collided[i])) faces.Add(collided[i]);
+            }
+            int slivers = collided.Count - faces.Count;
+            if (slivers > 0) collided = faces;
+            if (log && slivers > 0) Console.WriteLine($"Map maker: {slivers} hair-thin mesh triangles drawn only, not collided");
             if (log && dropped + cut > 0) Console.WriteLine($"Map maker: {dropped} collision faces between pieces left out, {cut} cut down to their open part");
             if (log && before > 0) Console.WriteLine($"Map maker: {before} flat collision rectangles laid out again as {after}");
             return collided;
