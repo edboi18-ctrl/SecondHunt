@@ -2407,6 +2407,7 @@ namespace MphRead.Entities
                 _scene.HostHudTag("opponent"); // recomp: HUD editor element (HUD/HostHudElements.cs)
                 DrawOpponent();
             }
+            DrawHostVisorText(); // recomp: PlayerHostVisorText.cs
         }
 
         private void DrawHudAdventure()

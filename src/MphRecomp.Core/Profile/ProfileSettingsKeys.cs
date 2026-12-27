@@ -37,7 +37,7 @@ namespace MphRecomp.Profile
             "AimView", "StickCurve", "MouseRoll", "SlowMovePercent", "LeftStickDeadZone", "RightStickDeadZone", "AimCurve",
             "ScoreboardToggle", "SpiderToggle", "MissileToggleLastBeam", "RingPowerCentre", "SlowMoveToggle", "Music", "FhShMenuMusic", "FhShTrainingMusic",
             "FhShMatchMusic", "FhShObjects", "SmoothMenus", "SmoothTextures", "RedrawArt", "TrooperSkin", "SyluxSkin", "ThirdPerson",
-            "ThirdPersonLeft", "MatchThirdPerson", "MapDetailed", "MapPrime", "LogbookAllScans", "CampaignAltHop", "GuardianWeaponSkins", "PrimeHud",
+            "ThirdPersonLeft", "MatchThirdPerson", "MapDetailed", "MapPrime", "LogbookAllScans", "CampaignAltHop", "ThermalVisor", "GuardianWeaponSkins", "PrimeHud",
             "CampaignRadar", "RadarPickups", "HudSway", "ScreenShake", "ShotIndicator", "HelmetOpacity", "VisorOpacity", "ReadoutOpacity",
             "ReadoutOpacityLocked", "HorizontalFov", "Gyro", "GyroSensitivity", "GyroAxis", "GyroButton", "PadGyroAxis",
             "GyroPitchSensitivity", "GyroInvertPitch", "GyroInvertYaw", "GyroDeadband", "GyroSmoothing", "GyroAccel",

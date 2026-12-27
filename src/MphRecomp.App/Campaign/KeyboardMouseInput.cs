@@ -132,6 +132,9 @@ public sealed class KeyboardMouseInput
     // online voice chat's push to talk (V by default; CampaignRenderer.BuildInput passes it on with the pad's R3)
     public bool TalkHeld => Held(ControlBinds.Talk, false, false);
 
+    // the thermal visor (T by default; CampaignRenderer.ThermalStep)
+    public bool ThermalHeld => Held(ControlBinds.ThermalVisor, false, false);
+
     // a match's live scoreboard, held (Tab by default; MatchChat.MatchScoreboardHeld, with the pad's)
     public bool ScoreboardHeld => Held(ControlBinds.Scoreboard, false, false);
 

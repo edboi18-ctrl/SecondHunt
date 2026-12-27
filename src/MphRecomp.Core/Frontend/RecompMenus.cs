@@ -919,6 +919,14 @@ namespace MphRecomp.Frontend
                     Value = () => _settings.CampaignAltHop ? "ON" : "OFF",
                     Step = _ => _settings.CampaignAltHop = !_settings.CampaignAltHop
                 },
+                // the thermal visor (App CampaignRenderer.Thermal.cs)
+                new()
+                {
+                    Label = "thermal\nvisor",
+                    Description = "on: the thermal visor button (in controls) shows heat: living things glow, the room goes cold. works in the campaign and in matches on this device, never online.",
+                    Value = () => _settings.ThermalVisor ? "ON" : "OFF",
+                    Step = _ => _settings.ThermalVisor = !_settings.ThermalVisor
+                },
                 // owner 2026-12-03: story Guardians in the game's unused recolours, picked by weapon (SceneSetup.GuardianWeaponSkins)
                 new()
                 {

@@ -159,6 +159,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         _campaignRadar = s.CampaignRadar; // SECOND HUNT SETTINGS "campaign radar"
         // SETTINGS > GAME > CAMPAIGN "alt form hop": read before the first room loads; the pads follow it per room load
         MphRead.SceneSetup.CampaignAltHop = s.CampaignAltHop;
+        _thermalSetting = s.ThermalVisor; // (CampaignRenderer.Thermal.cs)
         MphRead.SceneSetup.GuardianWeaponSkins = s.GuardianWeaponSkins && MphRecomp.Config.ReleaseSwitches.GuardiansInMatches; // (row hidden where Guardians are off) "guardian skins": story Guardians' colours by weapon, per room load
         _radarPickups = s.RadarPickups; // SECOND HUNT SETTINGS "radar pickups"
         ApplyHudViewSettings(s);
@@ -858,6 +859,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
             toon[i * 3 + 2] = Metadata.ToonTable[i].Z;
         }
         GLES30.GlUniform3fv(U("u_toonRamp"), 32, toon, 0);
+        ThermalGlInit(); // CampaignRenderer.Thermal.cs
     }
 
     static int Wrap(int mode) => mode switch
@@ -1032,6 +1034,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
                     {
                         DevStartAtStep(); // dev startat (CampaignDevStartAt.cs)
                         CampaignInput input = BuildInput();
+                        ThermalStep(ref input); // the thermal visor's button and message (CampaignRenderer.Thermal.cs)
                         DevWalkInput(ref input); // dev doorwalk (CampaignRenderer.RoomWarm.cs)
                         input.TrueAim = _tpAimCode; // the third-person camera's true aim (PlayerHostAim.cs; UpdateThirdPerson)
                         NetStep(input); // _host.Step (which also ticks Sfx.Update), plus a LAN match's networking (MatchSession.cs)
@@ -1720,6 +1723,8 @@ internal sealed partial class CampaignRenderer : IGlScreen
         CpuMark(CpuSegClear);
         Scene? view = ViewScene; // the session's scene, or the planet select's deep space (CampaignShip.cs)
         Color4 clear = view?.ClearColor ?? new Color4(0, 0, 0, 1);
+        ThermalFrameBegin(); // CampaignRenderer.Thermal.cs
+        if (_thermalFrame) clear = new Color4(ThermalPalette.Background.X, ThermalPalette.Background.Y, ThermalPalette.Background.Z, 1);
         GLES30.GlClearColor(clear.R, clear.G, clear.B, 1);
         GLES30.GlClearStencil(0);
         GLES30.GlDepthMask(true);
@@ -1755,6 +1760,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         GLES30.GlUniform1i(U("u_fogOn"), scene.FogEnabled ? 1 : 0);
         Vector4 fog = scene.FogColor;
         GLES30.GlUniform4f(U("u_fogColor"), fog.X, fog.Y, fog.Z, fog.W);
+        ThermalSceneSetup(scene);
         GLES30.GlUniform1f(U("u_fogNear"), scene.FogMin);
         GLES30.GlUniform1f(U("u_fogFar"), scene.FogMax);
         GLES30.GlUniform1i(U("u_dsModulate"), scene.Room?.Meta.FirstHunt == true ? 1 : 0); // the DS's 6-bit modulate (SceneShaderSource)
@@ -1771,6 +1777,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         // take the blaster's own red-orange instead (its bolts' core, RGB555 31,12,4; owner 10-18)
         if (_host?.Player is PlayerEntity gunner && gunner.CurrentWeapon == BeamType.PirateBlaster) _gunTint = BlasterGunTint;
         if (UpdateArmCannon(scene)) _gunActive = false; // a native body's own arm cannon instead (MatchArmCannon.cs)
+        if (_thermalFrame) _gunActive = _cannonActive = false; // the thermal visor colours MPH's own gun, not an imported one
 
         UpdateBodyCut(scene);
         GpuNoteDrawn(opaque, decal, trans);
@@ -1838,6 +1845,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         if (PlayerEntity.SideViewOn) DrawSideViewBubbles(scene); // side view's bubbles over the HUD's rings (SideView/SideViewArena.cs)
         if (!ShipOpen && !PlayerEntity.HostNoViewer) DrawTurretHud(scene); // Shooting Gallery's turret seat HUD (CampaignRenderer.TurretHud.cs)
         if (!ShipOpen && !PlayerEntity.HostNoViewer) DrawGrappleHud(scene); // the Echoes grapple point icon (CampaignRenderer.GrappleHud.cs)
+        ThermalFrameEnd();
         GLES30.GlBindVertexArray(0);
     }
 
@@ -2145,6 +2153,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
             GlNative.Enable(CullFaceCap);
             GlNative.CullFace(item.CullingMode == CullingMode.Front ? GLES30.GlFront : GLES30.GlBack);
         }
+        ThermalItem(item, scene); // CampaignRenderer.Thermal.cs
         if (mesh)
         {
             GpuMesh? gpu = GetMesh(item.ListId, scene);

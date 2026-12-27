@@ -529,6 +529,10 @@ namespace MphRead.Entities
 
         private void DrawVisorMessage()
         {
+            if (HostVisorText != null)
+            {
+                return; // recomp: the host's own visor's message in its place (PlayerHostVisorText.cs)
+            }
             if (_visorMessageTimer > 0 && _visorMessageId != 0)
             {
                 string text = Strings.GetHudMessage(_visorMessageId);

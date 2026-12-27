@@ -53,7 +53,7 @@ namespace MphRecomp.Config
             PowerBeam = "powerbeam", VoltDriver = "voltdriver", Battlehammer = "battlehammer", Imperialist = "imperialist",
             Judicator = "judicator", Magmaul = "magmaul", ShockCoil = "shockcoil", OmegaCannon = "omegacannon",
             PirateBlaster = "pirateblaster", ZoomIn = "zoomin", ZoomOut = "zoomout", Spider = "spider",
-            Gyro = "gyro", SlowMove = "slowmove", AltHop = "althop";
+            Gyro = "gyro", SlowMove = "slowmove", AltHop = "althop", ThermalVisor = "thermalvisor";
 
         // the weapon functions (the keyboard's WEAPON KEYS, the controller's WEAPON BUTTONS + missiles) and the weapon each
         // picks (MphRead BeamType's number)
@@ -88,6 +88,8 @@ namespace MphRecomp.Config
             new(ZoomOut, "zoom\nout", "with zoom step on, this button will step down from second and first zoom level back to "
                 + "regular aiming.", new[] { "DpadDown" }, ZoomStep),
             new(ScanVisor, "scan\nvisor", "turn the scan visor on or off in campaign.", new[] { "DpadUp" }),
+            // (no default button: every one has a function already; CampaignRenderer.Thermal.cs)
+            new(ThermalVisor, "thermal\nvisor", "turn the thermal visor on or off: living things glow, the room goes cold. never online.", Array.Empty<string>()),
             new(Missiles, "missiles", "switches to missiles.", new[] { "DpadDown" }),
             new(PrevWeapon, "previous\nweapon", "the previous weapon you have with ammo.", new[] { "DpadLeft" }),
             new(NextWeapon, "next\nweapon", "the next weapon you have with ammo.", new[] { "DpadRight" }),
@@ -146,6 +148,8 @@ namespace MphRecomp.Config
             new(Morph, "morph", "enters and exits alt form.", new[] { "C" }),
             new(Bombs, "bombs", "lays bombs in the morph ball.", new[] { "Q" }),
             new(ScanVisor, "scan\nvisor", "turn the scan visor on or off in campaign.", new[] { "E" }),
+            // (T also opens the chat box, online only, where this visor is off)
+            new(ThermalVisor, "thermal\nvisor", "turn the thermal visor on or off: living things glow, the room goes cold. never online.", new[] { "T" }),
             new(WeaponMenu, "weapon\nmenu", "hold for the weapon ring, move the mouse toward a weapon, let go to equip it.", new[] { "Mouse.Middle" }),
             new(NextWeapon, "next\nweapon", "the next weapon you have with ammo.", new[] { "Wheel.Down" }),
             new(PrevWeapon, "previous\nweapon", "the previous weapon you have with ammo.", new[] { "Wheel.Up" }),
