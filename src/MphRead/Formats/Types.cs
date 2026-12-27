@@ -82,6 +82,9 @@ namespace MphRead
         // PlayerSmoothFx.cs): the host draws it with the default FOV's projection whatever its FOV setting
         public bool HostViewmodel { get; set; }
 
+        // recomp: part of an effect (a particle can be a mesh too), not of the room or an entity's own model
+        public bool HostEffect { get; set; }
+
         public RenderItem()
         {
             // todo: consider using ArrayPool

@@ -3190,12 +3190,14 @@ namespace MphRead
         private EntityBase? _hostItemOwner; // recomp: RenderItem.HostOwner
         public bool HostOneLayerItems { get; set; } // recomp: RenderItem.HostOneLayer for the items added while set
         public bool HostViewmodelItems { get; set; } // recomp: RenderItem.HostViewmodel for the items added while set
+        private bool _hostEffectItems; // recomp: RenderItem.HostEffect for the items added while set
 
         private void AddRenderItem(RenderItem item)
         {
             item.HostOwner = _hostItemOwner;
             item.HostOneLayer = HostOneLayerItems;
             item.HostViewmodel = HostViewmodelItems;
+            item.HostEffect = _hostEffectItems;
             if (item.RenderMode == RenderMode.Decal)
             {
                 _decalItems.Add(item);
@@ -3381,6 +3383,7 @@ namespace MphRead
                 ProcessCosmeticEffects(); // recomp: Renderer.HostCosmetic.cs (own pools and random numbers, draw-only)
             }
 
+            _hostEffectItems = true; // recomp: RenderItem.HostEffect
             for (int i = 0; i < _activeElements.Count + _cosmeticActive.Count; i++)
             {
                 EffectElementEntry element = i < _activeElements.Count ? _activeElements[i] : _cosmeticActive[i - _activeElements.Count];
@@ -3422,6 +3425,7 @@ namespace MphRead
                 }
             }
             _hostItemOwner = null;
+            _hostEffectItems = false;
         }
 
         private void UpdateUniforms()

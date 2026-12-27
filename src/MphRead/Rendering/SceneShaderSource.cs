@@ -170,6 +170,10 @@ public static class SceneShaderSource
         uniform int u_polyMode;
         uniform vec3 u_toonRamp[32];
         uniform bool u_dsModulate;
+        uniform int u_thermal;
+        uniform float u_heat;
+        uniform vec3 u_heatRamp[32];
+        uniform vec3 u_coldRamp[32];
         """;
 
     private const string FragmentMath = """
@@ -227,6 +231,39 @@ public static class SceneShaderSource
             return vec4(rgb, alpha);
         }
 
+        // recomp: the thermal visor (u_thermal, ThermalPalette.cs; 0 = off, and then this is never called). It only picks
+        // the colour: the alpha stays surfaceColor's, so a cloaked or see-through surface stays as faint as it was.
+        float brightness(vec3 v)
+        {
+            return dot(v, vec3(0.299, 0.587, 0.114));
+        }
+
+        vec3 thermalColor(vec4 c, vec4 texel)
+        {
+            vec3 t = u_textured ? texel.rgb : vec3(1.0, 1.0, 1.0);
+            float heat;
+            if (u_thermal == 1) {
+                // the room: its texture in the cold palette, shaded by half so that dark corners stay readable
+                float shade = 0.5 + 0.5 * brightness(c.rgb);
+                vec3 cold = u_coldRamp[int(clamp(brightness(t) * shade, 0.0, 1.0) * 31.0)];
+                // lava and fire painted on the room are hot: strongly red, little green against it, no blue
+                float molten = u_textured ? smoothstep(0.6, 0.85, t.r) * smoothstep(0.15, 0.4, t.r - t.g)
+                    * (1.0 - smoothstep(0.2, 0.4, t.b)) : 0.0;
+                vec3 hot = u_heatRamp[int(clamp(0.5 + 0.45 * brightness(t), 0.0, 1.0) * 31.0)];
+                return mix(cold, hot, molten);
+            } else if (u_thermal == 2) {
+                // a warm model, lit by its heat (c.r)
+                heat = c.r * (0.8 + 0.2 * brightness(t));
+            } else if (u_thermal == 3) {
+                // a warm model without lighting
+                heat = (u_heat * (0.7 + 0.3 * brightness(c.rgb))) * (0.8 + 0.2 * brightness(t));
+            } else {
+                // particles and trails
+                heat = u_heat * (0.35 + 0.65 * brightness(c.rgb * t));
+            }
+            return u_heatRamp[int(clamp(heat, 0.0, 1.0) * 31.0)];
+        }
+
         // Fog by window depth z. 124/128 is the top of the game's fog density table.
         vec3 applyFog(vec3 rgb, float z)
         {
@@ -251,6 +288,9 @@ public static class SceneShaderSource
                 texel = texture2D(u_texture, v_uv);
             }
             vec4 result = surfaceColor(v_color, texel);
+            if (u_thermal != 0 && !u_colorOverrideOn) {
+                result = vec4(thermalColor(v_color, texel), result.a);
+            }
             if (u_fogOn) {
                 result = vec4(applyFog(result.rgb, gl_FragCoord.z), result.a);
             }
@@ -274,6 +314,9 @@ public static class SceneShaderSource
                 texel = texture(u_texture, v_uv);
             }
             vec4 result = surfaceColor(v_color, texel);
+            if (u_thermal != 0 && !u_colorOverrideOn) {
+                result = vec4(thermalColor(v_color, texel), result.a);
+            }
             // the alpha filter runs before fog. "Solid" is alpha 1: the game's other alphas are 5-bit (at most 30/31,
             // 0.968) or a texel's 0, so 0.99 splits them exactly as 1.0 does, and also takes the 1.0 that a GPU's
             // interpolation leaves a hair short (desktop GPUs do, on scattered pixels: they fell out of the solid pass
