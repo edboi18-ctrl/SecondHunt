@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using MphRead.Formats;
+using MphRead.Formats.Collision;
 using MphRecomp.Arenas;
 using MphRecomp.Arenas.Editor;
 using MphRecomp.Render;
@@ -383,6 +384,7 @@ namespace MphRead
                 failed++;
             }
             failed += TestImport();
+            failed += TestSlivers();
             failed += TestQuads();
             Console.WriteLine(failed == 0 ? "All budget checks passed." : $"{failed} budget check(s) failed.");
             Environment.ExitCode = failed == 0 ? 0 : 1;
@@ -452,6 +454,48 @@ namespace MphRead
             Console.WriteLine($"  [{(portalsOk ? "PASS" : "FAIL")}] doorway: {portalsOn} room portals, {portalsOff} with portals=off, "
                 + $"{portalsPlaced} from a room_portal box" + (portalsOk ? "" : " (expected some, 0, 1)"));
             return (ok ? 0 : 1) + (texOk ? 0 : 1) + (portalsOk ? 0 : 1);
+        }
+
+        // hair-thin triangles in an imported room: a floor cut by a 4 mm strip, with a thin one hanging over it (3 long, 0.0002
+        // wide) and a 1 cm one beside that. All are drawn; the game's own sphere sweep must land on the floor over the strip
+        // and pass the hanging one, also beyond its end, but still stop at the 1 cm one
+        private static int TestSlivers()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, "slivers.obj");
+            File.WriteAllLines(file, new[]
+            {
+                "v 0 0 0", "v 0 0 8", "v 3.998 0 8", "v 3.998 0 0", "v 4.002 0 0", "v 4.002 0 8", "v 8 0 8", "v 8 0 0",
+                "v 1 2 2", "v 4 2 2", "v 2 2 2.0002", "v 1 2 6", "v 4 2 6", "v 2 2 6.01",
+                "o floor", "f 1 2 3", "f 1 3 4", "f 5 6 7", "f 5 7 8",
+                "o strip", "f 4 3 6", "f 4 6 5",
+                "o thin", "f 9 11 10",
+                "o narrow", "f 12 14 13"
+            });
+            MeshImport.GameTextures.Source = () => Array.Empty<(string, int, int, byte[])>();
+            MeshImport.GameTextures.Reset();
+            MapDocument doc = ImportDocument(file);
+            MapCompiler.Baked baked = MapCompiler.Bake(doc.World, null, doc.Markers, null);
+            string room = MapCompiler.Compile(doc.World, Path.Combine(dir, "slivers"), new Vector3(6, 0, 4), 0, null, autoPortals: false,
+                markers: doc.Markers);
+            MeshImport.GameTextures.Source = null;
+            MeshImport.GameTextures.Reset();
+            CollisionInstance collision = Formats.Collision.Collision.GetCollision(Metadata.GetRoomByName(room).Item1!);
+            var candidates = ((MphCollisionInfo)collision.Info).Entries.Where(e => e.DataCount > 0)
+                .Select(e => new CollisionCandidate(collision, e)).ToList();
+            var results = new CollisionResult[8];
+            // a ball of radius 0.4 dropped from above y = 2 to just over the floor, or onto it
+            int Drop(float x, float z, float to) => CollisionDetection.CheckSphereBetweenPoints(candidates, new Vector3(x, 3, z),
+                new Vector3(x, to, z), 0.4f, results.Length, includeOffset: false, TestFlags.Players, null!, results);
+            bool counted = baked.Drawn.Count == 8 && baked.Collision.Count == 5 && baked.ExtraWalls.Count == 3;
+            Console.WriteLine($"  [{(counted ? "PASS" : "FAIL")}] thin triangles: {baked.Drawn.Count} drawn, {baked.Collision.Count} collided, "
+                + $"{baked.ExtraWalls.Count} kept as walls for the room portals" + (counted ? "" : " (expected 8, 5, 3)"));
+            int seam = Drop(4, 4, 0.2f), over = Drop(2.5f, 2, 1), beyond = Drop(5, 2, 1), narrow = Drop(2.3f, 6.004f, 1);
+            bool hits = seam > 0 && over == 0 && beyond == 0 && narrow > 0;
+            Console.WriteLine($"  [{(hits ? "PASS" : "FAIL")}] thin triangles in the game's sweep: {seam} hits on the floor over the strip, "
+                + $"{over} at the hanging one, {beyond} past its end, {narrow} at the 1 cm one" + (hits ? "" : " (expected some, 0, 0, some)"));
+            return (counted ? 0 : 1) + (hits ? 0 : 1);
         }
 
         // two 12 x 12 rooms, 6 high, side by side along x; the wall between them has a doorway 2 wide and 3 high
