@@ -243,13 +243,14 @@ public static class SceneShaderSource
             vec3 t = u_textured ? texel.rgb : vec3(1.0, 1.0, 1.0);
             float heat;
             if (u_thermal == 1) {
-                // the room: its texture in the cold palette, shaded by half so that dark corners stay readable
+                // the room: its texture in the cold palette, shaded by half and lifted (sqrt) so that dark corners stay
+                // readable
                 float shade = 0.5 + 0.5 * brightness(c.rgb);
-                vec3 cold = u_coldRamp[int(clamp(brightness(t) * shade, 0.0, 1.0) * 31.0)];
-                // lava and fire painted on the room are hot: strongly red, little green against it, no blue
-                float molten = u_textured ? smoothstep(0.6, 0.85, t.r) * smoothstep(0.15, 0.4, t.r - t.g)
+                vec3 cold = u_coldRamp[int(sqrt(clamp(brightness(t) * shade, 0.0, 1.0)) * 31.0)];
+                // lava and fire painted on the room are hot: red, with at most half as much green, no blue
+                float molten = u_textured ? smoothstep(0.3, 0.5, t.r) * (1.0 - smoothstep(0.48, 0.62, t.g / max(t.r, 0.01)))
                     * (1.0 - smoothstep(0.2, 0.4, t.b)) : 0.0;
-                vec3 hot = u_heatRamp[int(clamp(0.5 + 0.45 * brightness(t), 0.0, 1.0) * 31.0)];
+                vec3 hot = u_heatRamp[int(clamp(0.6 + 0.4 * brightness(t), 0.0, 1.0) * 31.0)];
                 return mix(cold, hot, molten);
             } else if (u_thermal == 2) {
                 // a warm model, lit by its heat (c.r)

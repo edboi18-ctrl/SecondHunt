@@ -21,7 +21,7 @@ namespace MphRead.Rendering
         {
             0x07031C, 0x22105A, 0x4E1A8C, 0x8E1F8A, 0xCF2F5A, 0xF2622A, 0xFBA52C, 0xFDE46A, 0xFFFBE6
         };
-        private static readonly int[] _coldStops = { 0x07031C, 0x1A0C4A, 0x33187A, 0x5A2C9C };
+        private static readonly int[] _coldStops = { 0x07031C, 0x1E1054, 0x3C2290, 0x6A48C4 };
 
         // r, g, b per step (u_heatRamp, u_coldRamp)
         public static readonly float[] HeatRamp = Ramp(_heatStops);
@@ -33,7 +33,7 @@ namespace MphRead.Rendering
         // particles and trails
         public const float EffectHeat = 0.95f;
         // the first-person gun: warm enough to read, not enough to glare
-        public const float GunHeat = 0.45f;
+        public const float GunHeat = 0.52f;
         // the share of a warm model's heat that its edges, turned away from the camera, keep
         public const float EdgeShare = 0.55f;
 
@@ -69,8 +69,8 @@ namespace MphRead.Rendering
 
         public static float HeatOf(EntityType type) => type switch
         {
-            EntityType.Player => 0.8f,
-            EntityType.EnemyInstance => 0.85f,
+            EntityType.Player => 0.95f,
+            EntityType.EnemyInstance => 0.95f,
             EntityType.Halfturret => 0.5f,
             EntityType.BeamProjectile or EntityType.BeamEffect => 0.95f,
             EntityType.Bomb or EntityType.FhBomb => 0.9f,
@@ -93,7 +93,7 @@ namespace MphRead.Rendering
                 or EnemyType.SlenchShield or EnemyType.SlenchNest or EnemyType.SlenchSynapse => 0.65f,
             EnemyType.ForceFieldLock => 0.5f,
             EnemyType.CrashPillar or EnemyType.Spawner => 0.3f,
-            _ => 0.85f
+            _ => 0.95f
         };
     }
 }
