@@ -977,7 +977,7 @@ namespace MphRead.Entities
                         Position.Z - result.EdgePoint1.Z + edge.Z * div
                     );
                     float magSqr = between.LengthSquared;
-                    if (magSqr >= 0.25f)
+                    if (magSqr >= 0.25f || magSqr == 0) // recomp: 0 = right on the edge, see below
                     {
                         return;
                     }
@@ -1035,7 +1035,7 @@ namespace MphRead.Entities
                             Position.Z - (result.EdgePoint1.Z + edge.Z * v11)
                         );
                         float magSqr = between.LengthSquared;
-                        if (magSqr >= 0.25f)
+                        if (magSqr >= 0.25f || magSqr == 0) // recomp: 0 = right on the edge, see below
                         {
                             return;
                         }
@@ -1049,7 +1049,10 @@ namespace MphRead.Entities
                         float betweenX = Position.X - (result.EdgePoint1.X + edge.X * v11);
                         float betweenZ = Position.Z - (result.EdgePoint1.Z + edge.Z * v11);
                         float v31 = betweenX * betweenX + betweenZ * betweenZ;
-                        if (v31 >= radius * radius)
+                        // recomp: a player's middle can come to lie exactly on an edge (two edges side by side exactly her radius
+                        // apart, 0.5: the push off the first puts her there). There is no way out to push along then, and the
+                        // division by 0 made her position NaN, so she dropped out of the room. The edge is passed over instead
+                        if (v31 >= radius * radius || v31 == 0)
                         {
                             return;
                         }

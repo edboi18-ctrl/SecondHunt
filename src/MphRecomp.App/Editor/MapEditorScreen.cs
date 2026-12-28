@@ -393,7 +393,8 @@ public sealed partial class MapEditorScreen : IGlScreen
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 // B4 [44a67de5]: with Bake's own seam / strip passes, so the count is PLAY's
-                _collisionSize = MapCompiler.CollisionSize(MapCompiler.CollisionFaces(_collideTris.ToList(), _collideClosed, _doc.Markers, out _), _doc.Markers);
+                _collisionSize = MapCompiler.CollisionSize(MapCompiler.CollisionPolygons(_collideTris.ToList(), _collideClosed, _doc.Markers,
+                    t => MapCompiler.FaceTerrain(t, _textures), out _), _doc.Markers);
                 _collisionKey = key;
                 if (_collisionSize.Polygons > 20000) Console.WriteLine($"Map maker: collision {_collisionSize.Polygons} polygons, {_collisionSize.Points.Count} points, "
                     + $"{_collisionSize.Planes.Count} planes (counted in {clock.Elapsed.TotalMilliseconds:0} ms)");
