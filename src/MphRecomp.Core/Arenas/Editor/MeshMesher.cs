@@ -60,7 +60,7 @@ namespace MphRecomp.Arenas.Editor
         {
             (int matTex, byte matSurf, int flags) = MeshImport.Material(p.Material, textures);
             int tex = m.Tex != 0 ? m.Tex : matTex;
-            byte surf = m.Surf != 0 ? (byte)m.Surf : matSurf, grip = (byte)m.Grip;
+            byte surf = m.Surf != 0 ? (byte)m.Surf : matSurf, grip = (byte)(m.Grip | ((flags & MeshImport.FlagXray) != 0 ? BlockWorld.GripXray : 0));
             List<Tri> into = (flags & MeshImport.FlagInvisible) != 0 ? r.CollideOnly
                 : (flags & (MeshImport.FlagNoClip | MeshImport.FlagWater)) != 0 ? r.DrawOnly : r.Solid;
             if ((flags & MeshImport.FlagWater) != 0) r.Water.Add(Bounds(m, p));

@@ -161,8 +161,8 @@ namespace MphRecomp.Config
         // (MphRead PlayerAltHop.cs); false = no hop, and the other hunters get MphRead's helper jump pads back
         // (SceneSetup.CampaignAltHop). Every build.
         public bool CampaignAltHop { get; set; } = true;
-        // THERMAL VISOR: true = its button (T on a keyboard, none on a controller until one is picked) turns on a visor
-        // that shows heat, in the campaign and in matches on this device (App CampaignRenderer.Thermal.cs)
+        // X-RAY VISOR: true = its button (T on a keyboard, none on a controller until one is picked) turns on a visor
+        // that shows heat and skeletons, in the campaign and in matches on this device (App CampaignRenderer.Thermal.cs)
         public bool ThermalVisor { get; set; } = true;
         // GUARDIAN SKINS (owner 2026-12-03): true = a story Guardian wears the unused recolour for its weapon (Judicator
         // purple/cyan, Volt Driver gold, Magmaul orange; MphRead SceneSetup.GuardianWeaponSkins); false = vanilla's one look

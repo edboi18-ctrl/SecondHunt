@@ -139,6 +139,7 @@ namespace MphRecomp.Arenas.Editor
             bool Blocks(BlockMesher.Tri t)
             {
                 if ((t.Surf & (BlockWorld.SurfHologram | BlockWorld.SurfShootThrough)) != 0) return false;
+                if ((t.Grip & BlockWorld.GripXray) != 0) return false;   // the x-ray visor looks through it
                 if (MapTexturePack.IsPacked(t.Tex) && !baked.PackOpaque(t.Tex)) return false;   // 9.3 T1: see-through pack texels
                 if (t.Tex != 0 && textures?.Get(t.Tex) is { } e && (e.Blended || e.Translucent)) return false;
                 if (hollow.Count > 0)
@@ -335,6 +336,9 @@ namespace MphRecomp.Arenas.Editor
             int checkerMaterial = textures?.Entries.Count ?? 0;
             // 9.3 T1: pack textures after the checker and the water's place (packStart + the slot's texture)
             int packStart = checkerMaterial + 2;
+            // the faces the x-ray visor sees through: the same materials once more, marked in their names, after all the others
+            int xrayStart = packStart + baked.PackTextures.Count;
+            bool anyXray = false;
             foreach (BlockMesher.Tri t in drawn)
             {
                 int m = t.Tex == TextureLibrary.Plain ? checkerMaterial : textures?.IndexOf(t.Tex) ?? -1;   // library id -> material index; -1 = flat colour
@@ -342,6 +346,11 @@ namespace MphRecomp.Arenas.Editor
                 {
                     int slot = t.Tex - MapTexturePack.Base;
                     m = slot < baked.PackSlotTexture.Count && baked.PackSlotTexture[slot] < baked.PackTextures.Count ? packStart + baked.PackSlotTexture[slot] : -1;
+                }
+                if (m >= 0 && (t.Grip & BlockWorld.GripXray) != 0)
+                {
+                    m += xrayStart;
+                    anyXray = true;
                 }
                 corners.Add(new ArenaModelWriter.Corner(t.A, t.ColorA, m, t.UvA));
                 corners.Add(new ArenaModelWriter.Corner(t.B, t.ColorB, m, t.UvB));
@@ -416,6 +425,11 @@ namespace MphRecomp.Arenas.Editor
             {
                 while (materials.Count < packStart) materials.Add(CheckerMaterial());   // (an unused place: the writer keeps only used ones)
                 for (int i = 0; i < baked.PackTextures.Count; i++) materials.Add(baked.PackTextures[i].Material(i));
+            }
+            if (anyXray)
+            {
+                while (materials.Count < xrayStart) materials.Add(CheckerMaterial());
+                for (int i = 0; i < xrayStart; i++) materials.Add(materials[i].Renamed(MphRead.Rendering.ThermalPalette.Marked(materials[i].Name)));
             }
             // E8 room portals: the map split into rooms the game culls (RoomParts), walled by the baked opaque solid faces
             var walls = new List<(Vector3 A, Vector3 B, Vector3 C)>(baked.ExtraWalls);

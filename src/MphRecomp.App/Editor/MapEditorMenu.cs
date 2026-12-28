@@ -343,7 +343,7 @@ public sealed class MapEditorMenu
                 Tl("Import a mesh", "Ctrl+\\", (ref MapEditorScreen.EditorInput i) => i.PlaceMesh = true, () => ChosenName(MapEditorScreen.Setting.MeshFile)),
                 Ch("Mesh file", "Ctrl+Shift+\\", MapEditorScreen.Setting.MeshFile),
                 Ch("Mesh scale", "", MapEditorScreen.Setting.MeshScale),
-                Info("Material names set the look: lava, ice, water, glass, invisible, noclip, nobeams", ""),
+                Info("Material names set the look: lava, ice, water, glass, invisible, noclip, nobeams, xray", ""),
                 Info("Turn, raise or size the import: pick a piece (Tab)", "Tab"),
                 Info("Convert it to blocks: pick a piece (Tab), Convert the import to blocks (at the grid size)", "Tab"),
                 // survey batch 3: re-import a changed file (or a game arena) keeping what you changed on top of it

@@ -919,11 +919,11 @@ namespace MphRecomp.Frontend
                     Value = () => _settings.CampaignAltHop ? "ON" : "OFF",
                     Step = _ => _settings.CampaignAltHop = !_settings.CampaignAltHop
                 },
-                // the thermal visor (App CampaignRenderer.Thermal.cs)
+                // the x-ray visor (App CampaignRenderer.Thermal.cs)
                 new()
                 {
-                    Label = "thermal\nvisor",
-                    Description = "on: the thermal visor button (in controls) shows heat: living things glow, the room goes cold. works in the campaign and in matches on this device, never online.",
+                    Label = "x-ray\nvisor",
+                    Description = "on: the x-ray visor button (in controls) shows heat and looks inside: living things glow with their bones showing, weak spots are white, the room goes blue. works in the campaign and in matches on this device, never online.",
                     Value = () => _settings.ThermalVisor ? "ON" : "OFF",
                     Step = _ => _settings.ThermalVisor = !_settings.ThermalVisor
                 },

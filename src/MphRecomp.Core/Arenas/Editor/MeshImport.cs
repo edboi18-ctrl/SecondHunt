@@ -1196,7 +1196,7 @@ namespace MphRecomp.Arenas.Editor
 
         // ---- the material's name -> texture and surface ----
 
-        public const int FlagInvisible = 1, FlagNoClip = 2, FlagWater = 4;
+        public const int FlagInvisible = 1, FlagNoClip = 2, FlagWater = 4, FlagXray = 8;
 
         static readonly (string Word, int Tex, Terrain? Terrain)[] Words =
         {
@@ -1208,7 +1208,8 @@ namespace MphRecomp.Arenas.Editor
         // "tex12" picks library texture 12; a library texture's name ("Wall panel", "wall_panel") picks it; else the first
         // word above that names one (lava, ice ..., also with a number after it: metal1), else 0 = automatic by the face's slope. The surface: the words
         // lava ice snow sand rock metal acid set the type, nobeams lets shots through; invisible = solid but not drawn,
-        // noclip = drawn but not solid, water = drawn, not solid and swimmable (its box). Anything else: plain solid.
+        // noclip = drawn but not solid, water = drawn, not solid and swimmable (its box), xray = the x-ray visor sees through
+        // it (as well as any of the others). Anything else: plain solid.
         public static (int Tex, byte Surf, int Flags) Material(string name, TextureLibrary? textures)
         {
             string low = name.ToLowerInvariant();
@@ -1230,6 +1231,7 @@ namespace MphRecomp.Arenas.Editor
                 case "noclip": flags |= FlagNoClip; break;
                 case "water": flags |= FlagWater; break;
                 case "nobeams": shots = true; break;
+                case "xray": flags |= FlagXray; break;
                 }
             }
             if (tex == 0 && textures != null)
@@ -1269,7 +1271,8 @@ namespace MphRecomp.Arenas.Editor
         }
 
         public static string FlagsName(int flags) =>
-            (flags & FlagWater) != 0 ? "water (swim, not solid)" : (flags & FlagInvisible) != 0 ? "invisible (solid, not drawn)"
+            (flags & FlagXray) != 0 ? FlagsName(flags & ~FlagXray) + ", see-through to the x-ray visor"
+            : (flags & FlagWater) != 0 ? "water (swim, not solid)" : (flags & FlagInvisible) != 0 ? "invisible (solid, not drawn)"
             : (flags & FlagNoClip) != 0 ? "noclip (drawn, not solid)" : "solid";
 
         // ---- meshes.bin ----

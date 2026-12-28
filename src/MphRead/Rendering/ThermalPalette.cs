@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using MphRead.Entities;
+using MphRead.Entities.Enemies;
 using OpenTK.Mathematics;
 
 namespace MphRead.Rendering
 {
-    // recomp: the thermal visor's look (the host draws it: CampaignRenderer.Thermal.cs, SceneShaderSource's u_thermal).
+    // recomp: the x-ray visor's look, heat and x-ray in one (the host draws it: CampaignRenderer.Thermal.cs,
+    // SceneShaderSource's u_thermal; its bones: XrayBones.cs).
     // It stays inside what the DS's 3D hardware does: a warm model is toon shaded, its lit vertex colour's red (0-31)
     // picking one of 32 table colours, as MPH's own toon table; the room is its own textures with a cold palette swapped
     // in. Draw only: nothing here is read by the simulation.
@@ -13,22 +15,35 @@ namespace MphRead.Rendering
     {
         // what u_thermal says about the item being drawn (0 = the visor is off: the scene shader's usual output)
         public const int Off = 0, Cold = 1, WarmLit = 2, WarmFlat = 3, Effect = 4;
+        // the x-ray half: a body's see-through shell, a bone inside it, a room surface marked (xray)
+        public const int Shell = 5, Bone = 6, SeeThrough = 7;
 
         public const int Steps = 32;
+
+        // the end of a room material's name that marks it see-through to the visor (the map maker's "xray", MapCompiler)
+        public const string SurfaceMark = "_mmxray";
+
+        // a material's name with the mark, inside the 63 characters a DS model keeps of it
+        public static string Marked(string name) => name[..Math.Min(name.Length, 63 - SurfaceMark.Length)] + SurfaceMark;
 
         // evenly spaced along the 32 steps, cold to hot
         private static readonly int[] _heatStops =
         {
-            0x07031C, 0x22105A, 0x4E1A8C, 0x8E1F8A, 0xCF2F5A, 0xF2622A, 0xFBA52C, 0xFDE46A, 0xFFFBE6
+            0x020818, 0x161E4A, 0x442A4A, 0x8A3A2A, 0xD0601E, 0xF28A22, 0xFBB23C, 0xFDE07A, 0xFFFBE8
         };
-        private static readonly int[] _coldStops = { 0x07031C, 0x1E1054, 0x3C2290, 0x6A48C4 };
+        private static readonly int[] _coldStops = { 0x020818, 0x06184A, 0x0E3A8C, 0x3F7FD0 };
 
         // r, g, b per step (u_heatRamp, u_coldRamp)
         public static readonly float[] HeatRamp = Ramp(_heatStops);
         public static readonly float[] ColdRamp = Ramp(_coldStops);
 
         // the sky and the fog while the visor is on
-        public static readonly Vector3 Background = new Vector3(0.03f, 0.012f, 0.11f);
+        public static readonly Vector3 Background = new Vector3(0.01f, 0.035f, 0.12f);
+
+        // a bone, pale and cold against the heat around it
+        public static readonly Vector3 BoneColor = new Vector3(24 / 31f, 29 / 31f, 1);
+        // how dense a shell is where it faces the camera and along its outline, and a marked room surface all over
+        public const float ShellFacing = 0.4f, ShellEdge = 0.95f, SurfaceAlpha = 0.2f;
 
         // particles and trails
         public const float EffectHeat = 0.95f;
@@ -56,6 +71,46 @@ namespace MphRead.Rendering
             }
             return ramp;
         }
+
+        // a body the visor looks into: a hunter or an enemy, not what they shoot or stand on
+        public static bool IsBody(EntityBase? owner) => owner is EnemyInstanceEntity enemy ? IsBody(enemy.EnemyType)
+            : owner?.Type is EntityType.Player or EntityType.Halfturret;
+
+        public static bool IsBody(EnemyType type) => type is not (EnemyType.FireSpawn or EnemyType.GoreaMeteor or EnemyType.ForceFieldLock
+            or EnemyType.CrashPillar or EnemyType.Spawner or EnemyType.SlenchShield);
+
+        // the living have bones, machines and the Alimbic guards don't
+        public static bool HasSkeleton(EntityBase owner) => owner is EnemyInstanceEntity enemy ? HasSkeleton(enemy.EnemyType)
+            : owner.Type == EntityType.Player;
+
+        public static bool HasSkeleton(EnemyType type) => IsBody(type) && HeatOf(type) >= 0.8f;
+
+        // where the game itself has a weaker spot, for the shader's u_weak: a sphere (w = its radius), an upright
+        // cylinder (its bottom's middle, w = its radius below 0; HeadHeight high), or nothing (w = 0)
+        public static Vector4 WeakSpot(EntityBase? owner)
+        {
+            if (owner is PlayerEntity player)
+            {
+                // the head: where the game counts a headshot (BeamProjectileEntity.ProcessCollision), the top 0.3 of the
+                // cylinder a shot hits a hunter by, and the width of the shot around it
+                return player.IsAltForm || player.Health == 0 ? Vector4.Zero
+                    : new Vector4(player.Position.AddY(Fixed.ToFloat(player.Values.MaxPickupHeight) - 0.3f), -(player.Volume.SphereRadius + 0.05f));
+            }
+            EnemyInstanceEntity? part = owner switch
+            {
+                Enemy19Entity cretaphid => cretaphid.HostWeakPart,
+                Enemy46Entity ithrak => ithrak.HostWeakPart, // (and the Greater Ithrak)
+                Enemy20Entity or Enemy41Entity or Enemy44Entity => (EnemyInstanceEntity)owner,
+                _ => null
+            };
+            if (part == null || part.Health == 0 || part.Flags.TestFlag(EnemyFlags.Invincible))
+            {
+                return Vector4.Zero;
+            }
+            return new Vector4(part.HurtVolume.SpherePosition, part.HurtVolume.SphereRadius);
+        }
+
+        public const float HeadHeight = 0.35f;
 
         // how hot what this entity draws is, 0 to 1; 0 = as cold as the room (null: the room itself)
         public static float HeatOf(EntityBase? owner)

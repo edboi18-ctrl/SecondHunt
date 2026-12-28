@@ -462,6 +462,8 @@ namespace MphRead.Entities
             if (polygonId == -1)
             {
                 polygonId = _scene.GetNextPolygonId();
+                // recomp: the x-ray visor's skeletons (a cloaked hunter shows none)
+                if (alpha >= 1 && !_scene.HostViewmodelItems) Rendering.XrayBones.Active?.Add(this, inst.Model);
             }
             Model model = inst.Model;
             if (node.Enabled)

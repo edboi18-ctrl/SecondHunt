@@ -1814,6 +1814,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         DrawSuit(scene, SuitPass.DepthRebuild); // the suit's depth only (CampaignSuit)
         DrawSkins(scene, SuitPass.DepthRebuild);
         GLES30.GlDepthFunc(GLES30.GlLequal);
+        DrawXrayBodies(scene, opaque); // the x-ray visor's shells and skeletons (CampaignRenderer.ThermalXray.cs)
         GpuMark(GpuSegBehind);
         layers.BeginBackLayer();
         // the Echoes arena's blended surfaces (glass, fluids) before the room's translucent effects, so a charge glow or
@@ -1845,6 +1846,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         if (PlayerEntity.SideViewOn) DrawSideViewBubbles(scene); // side view's bubbles over the HUD's rings (SideView/SideViewArena.cs)
         if (!ShipOpen && !PlayerEntity.HostNoViewer) DrawTurretHud(scene); // Shooting Gallery's turret seat HUD (CampaignRenderer.TurretHud.cs)
         if (!ShipOpen && !PlayerEntity.HostNoViewer) DrawGrappleHud(scene); // the Echoes grapple point icon (CampaignRenderer.GrappleHud.cs)
+        _xrayHold = false;
         ThermalFrameEnd();
         GLES30.GlBindVertexArray(0);
     }
@@ -2081,6 +2083,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
             return; // drawn by the Prime gun instead
         }
         if (CannonHidesItem(scene, item)) return; // drawn by the body's arm cannon instead (MatchArmCannon.cs)
+        if (XrayHolds(item)) return; // a see-through body's own pass (CampaignRenderer.ThermalXray.cs)
         if (FadingGunSkips(item)) return; // the fading gun's own pass (CampaignRenderer.FadingGun.cs)
         if (PickupOffscreen(item, scene)) return; // a pickup outside the view (CampaignRenderer.PickupCull.cs)
         if (OccHidden(item)) return; // behind the arena's walls (CampaignRenderer.OcclusionCull.cs)

@@ -1,12 +1,13 @@
 using System;
 using System.Linq;
 using MphRead.Rendering;
+using MphRecomp.Arenas.Editor;
 using MphRecomp.Config;
 
 namespace MphRead
 {
-    // -thermaltest: the thermal visor's colours, heats and bindings (Rendering/ThermalPalette.cs, App
-    // CampaignRenderer.Thermal.cs). Needs no game files.
+    // -thermaltest: the x-ray visor's colours, heats, bodies, map mark and bindings (Rendering/ThermalPalette.cs, App
+    // CampaignRenderer.Thermal.cs and .ThermalXray.cs). Needs no game files.
     internal static class ThermalTest
     {
         private static bool _pass = true;
@@ -32,6 +33,25 @@ namespace MphRead
             Check("hunters are hotter than any thing that isn't alive", new[] { EntityType.Halfturret, EntityType.ItemInstance, EntityType.Door,
                 EntityType.JumpPad, EntityType.ForceField }.All(t => ThermalPalette.HeatOf(t) is > 0 and < 0.8f) && ThermalPalette.HeatOf(EntityType.Player) >= 0.8f);
             Check("a living enemy is hotter than a turret", ThermalPalette.HeatOf(EnemyType.Geemer) > ThermalPalette.HeatOf(EnemyType.AlimbicTurret));
+            Check("the living have bones, machines and things don't", ThermalPalette.HasSkeleton(EnemyType.Geemer) && ThermalPalette.HasSkeleton(EnemyType.LesserIthrak)
+                && !ThermalPalette.HasSkeleton(EnemyType.AlimbicTurret) && !ThermalPalette.HasSkeleton(EnemyType.Quadtroid)
+                && !ThermalPalette.HasSkeleton(EnemyType.FireSpawn) && !ThermalPalette.HasSkeleton(EnemyType.CrashPillar));
+            Check("only bodies are looked into", ThermalPalette.IsBody(EnemyType.AlimbicTurret) && !ThermalPalette.IsBody(EnemyType.ForceFieldLock)
+                && !ThermalPalette.IsBody((Entities.EntityBase?)null));
+            Check("nothing has no weak spot", ThermalPalette.WeakSpot(null) == OpenTK.Mathematics.Vector4.Zero);
+            Check("a shell is thinner where it faces you", ThermalPalette.ShellFacing < ThermalPalette.ShellEdge && ThermalPalette.ShellEdge < 1);
+            Check("no skeletons are noted while the visor is off", XrayBones.Active == null);
+            foreach (string name in new[] { "rock", "rock noclip", "glass", "tex12 nobeams", "ice invisible" })
+            {
+                var plain = MeshImport.Material(name, null);
+                var marked = MeshImport.Material(name + " (xray)", null);
+                Check($"map maker: \"{name}\" stays what it was, (xray) only adds the mark", (plain.Flags & MeshImport.FlagXray) == 0
+                    && marked == (plain.Tex, plain.Surf, plain.Flags | MeshImport.FlagXray));
+            }
+            Check("a long material name keeps the mark", ThermalPalette.Marked(new string('a', 80)) is { Length: 63 } longName
+                && longName.EndsWith(ThermalPalette.SurfaceMark, StringComparison.Ordinal) && ThermalPalette.Marked("rock") == "rock" + ThermalPalette.SurfaceMark);
+            Check("the mark leaves the friction alone", Enumerable.Range(0, 4).All(g => new[] { Terrain.Metal, Terrain.Ice }.All(t =>
+                BlockWorld.Slipperiness((byte)(g | BlockWorld.GripXray), t) == BlockWorld.Slipperiness((byte)g, t))));
             Check("every heat is 0 to 1", Enum.GetValues<EnemyType>().Select(ThermalPalette.HeatOf)
                 .Concat(Enum.GetValues<EntityType>().Select(ThermalPalette.HeatOf)).All(h => h is >= 0 and <= 1));
 
@@ -39,7 +59,8 @@ namespace MphRead
             foreach ((string name, string source) in new[] { ("desktop", SceneShaderSource.DesktopFragment), ("es", SceneShaderSource.EsFragment) })
             {
                 int calls = source.Split("thermalColor(").Length - 1;
-                Check($"{name} shader: the visor's colours only behind u_thermal", calls == 2 && source.Contains("if (u_thermal != 0 && !u_colorOverrideOn)"));
+                Check($"{name} shader: the visor's colours only behind u_thermal", calls == 2 && source.Contains("if (u_thermal != 0 && !u_colorOverrideOn)")
+                    && source.Split("xrayAlpha(").Length - 1 == 2 && source.Contains("if (u_thermal == 5 || u_thermal == 7)"));
             }
 
             string? key = Array.Find(ControlBinds.KeyFunctions, f => f.Id == ControlBinds.ThermalVisor)?.Defaults.SingleOrDefault();

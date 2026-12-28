@@ -34,6 +34,11 @@ namespace MphRecomp.Arenas
             // map maker glass (E2): material alpha 0-31 and the render pass; the defaults are the old solid material
             public int Alpha { get; init; } = 31;
             public RenderMode RenderMode { get; init; } = RenderMode.Normal;
+
+            public TexMaterial Renamed(string name) => new()
+            {
+                Name = name, Texture = Texture, Data = Data, Palette = Palette, ScrollS = ScrollS, ScrollT = ScrollT, Alpha = Alpha, RenderMode = RenderMode
+            };
         }
 
         public const int ScrollFrames = 240;   // one scroll loop: 240 animation steps at 30 per second

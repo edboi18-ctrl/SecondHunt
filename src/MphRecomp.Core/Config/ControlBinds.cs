@@ -89,7 +89,7 @@ namespace MphRecomp.Config
                 + "regular aiming.", new[] { "DpadDown" }, ZoomStep),
             new(ScanVisor, "scan\nvisor", "turn the scan visor on or off in campaign.", new[] { "DpadUp" }),
             // (no default button: every one has a function already; CampaignRenderer.Thermal.cs)
-            new(ThermalVisor, "thermal\nvisor", "turn the thermal visor on or off: living things glow, the room goes cold. never online.", Array.Empty<string>()),
+            new(ThermalVisor, "x-ray\nvisor", "turn the x-ray visor on or off: living things glow with their bones showing, the room goes blue. never online.", Array.Empty<string>()),
             new(Missiles, "missiles", "switches to missiles.", new[] { "DpadDown" }),
             new(PrevWeapon, "previous\nweapon", "the previous weapon you have with ammo.", new[] { "DpadLeft" }),
             new(NextWeapon, "next\nweapon", "the next weapon you have with ammo.", new[] { "DpadRight" }),
@@ -149,7 +149,7 @@ namespace MphRecomp.Config
             new(Bombs, "bombs", "lays bombs in the morph ball.", new[] { "Q" }),
             new(ScanVisor, "scan\nvisor", "turn the scan visor on or off in campaign.", new[] { "E" }),
             // (T also opens the chat box, online only, where this visor is off)
-            new(ThermalVisor, "thermal\nvisor", "turn the thermal visor on or off: living things glow, the room goes cold. never online.", new[] { "T" }),
+            new(ThermalVisor, "x-ray\nvisor", "turn the x-ray visor on or off: living things glow with their bones showing, the room goes blue. never online.", new[] { "T" }),
             new(WeaponMenu, "weapon\nmenu", "hold for the weapon ring, move the mouse toward a weapon, let go to equip it.", new[] { "Mouse.Middle" }),
             new(NextWeapon, "next\nweapon", "the next weapon you have with ammo.", new[] { "Wheel.Down" }),
             new(PrevWeapon, "previous\nweapon", "the previous weapon you have with ammo.", new[] { "Wheel.Up" }),

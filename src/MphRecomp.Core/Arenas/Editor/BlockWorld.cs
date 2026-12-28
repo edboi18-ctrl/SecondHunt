@@ -23,9 +23,11 @@ namespace MphRecomp.Arenas.Editor
         // visor sees nothing there (Q3)
         public const byte SurfHologram = 0x10, SurfShootThrough = 0x20, SurfReflect = 0x40, SurfNoScan = 0x80, SurfTypeMask = 0x0F;
         public const int GripAuto = 0, GripNormal = 1, GripSlippery = 2, GripVerySlippery = 3;
+        // beside the friction in a baked face's Grip: the x-ray visor sees through it (MeshImport's "xray"). Never in a map's file
+        public const int GripXray = 0x80;
 
         // a face's Slipperiness (0 normal, 2 slippery, 3 very slippery) from its Grip and the terrain it ends up with
-        public static int Slipperiness(byte grip, MphRead.Terrain terrain) => grip switch
+        public static int Slipperiness(byte grip, MphRead.Terrain terrain) => (grip & ~GripXray) switch
         {
             GripSlippery => 2,
             GripVerySlippery => 3,

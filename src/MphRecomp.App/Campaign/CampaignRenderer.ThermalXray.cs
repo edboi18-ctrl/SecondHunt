@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using MphRead;
+using MphRead.Entities;
+using MphRead.Rendering;
+using MphRecomp.App.Gl;
+using OpenTK.Mathematics;
+
+namespace MphRecomp.App;
+
+// The x-ray half of the x-ray visor (CampaignRenderer.Thermal.cs is the heat half and its button): hunters and enemies are
+// see-through shells, dense along the outline and thin where they face you, with their skeletons inside and the game's own
+// weak spots white; a room surface marked (xray) is a faint pane. All of them are kept out of the solid layers (so what's
+// behind shows) and drawn here between the solids and the translucent layers, farthest body first: its bones, then its
+// nearest surface once a pixel, blended. A cloaked body stays in the layers, as faint as without this.
+internal sealed partial class CampaignRenderer
+{
+    readonly XrayBones _bones = new(); // noted with the scene's draws while the visor is on (XrayBones.Active)
+    readonly List<(EntityBase Owner, float Far, int First, int Count)> _shells = new();
+    readonly List<RenderItem> _shellItems = new();
+    static readonly float[] BoneIdentity = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    int _boneVao, _boneVbo;
+    bool _xrayHold; // the solid layers: DrawItem leaves out what DrawXrayBodies draws
+    bool _xrayShell; // DrawItem: this item as a shell
+
+    void XrayGlInit()
+    {
+        var ids = new int[1];
+        GLES30.GlGenVertexArrays(1, ids, 0); _boneVao = ids[0];
+        GLES30.GlGenBuffers(1, ids, 0); _boneVbo = ids[0];
+        GLES30.GlBindVertexArray(_boneVao);
+        GLES30.GlBindBuffer(GLES30.GlArrayBuffer, _boneVbo);
+        SetAttribs();
+        GLES30.GlBindVertexArray(0);
+        GLES30.GlUniform1f(U("u_headHeight"), ThermalPalette.HeadHeight);
+        GLES30.GlUniform3f(U("u_boneColor"), ThermalPalette.BoneColor.X, ThermalPalette.BoneColor.Y, ThermalPalette.BoneColor.Z);
+    }
+
+    // DrawItem, in the solid layers
+    bool XrayHolds(RenderItem item) => _xrayHold && (item.HostXray || IsShell(item));
+
+    // a body's own solid surface; what's cloaked, an effect or the first-person gun isn't
+    static bool IsShell(RenderItem item) => item.Type == RenderItemType.Mesh && item.Alpha >= 0.99f && !item.HostEffect
+        && !item.HostViewmodel && !item.HostOneLayer && !item.Wireframe && item.OverrideColor == null
+        && (item.Lighting || item.RenderMode != RenderMode.Translucent) && ThermalPalette.IsBody(item.HostOwner);
+
+    // Render, once the depth buffer holds the solids and before the translucent layers (which set their own state again)
+    void DrawXrayBodies(Scene scene, IReadOnlyList<RenderItem> solids)
+    {
+        if (!_xrayHold) return;
+        _xrayHold = false;
+        _shells.Clear();
+        _shellItems.Clear();
+        bool panes = false;
+        // a body adds its items one after another
+        foreach (RenderItem item in solids)
+        {
+            if (item.HostXray) panes = true;
+            if (item.HostXray || !IsShell(item)) continue;
+            int at = _shells.Count - 1;
+            if (at < 0 || _shells[at].Owner != item.HostOwner)
+            {
+                _shells.Add((item.HostOwner!, (item.HostOwner!.Position - scene.CameraPosition).LengthSquared, _shellItems.Count, 0));
+                at++;
+            }
+            _shellItems.Add(item);
+            _shells[at] = _shells[at] with { Count = _shells[at].Count + 1 };
+        }
+        if (_shells.Count == 0 && !panes) return;
+        ILayerGl gl = _layerGl;
+        gl.SetStencilTest(false);
+        gl.SetBlending(true);
+        GLES30.GlBlendFunc(GLES30.GlSrcAlpha, GLES30.GlOneMinusSrcAlpha);
+        if (_shells.Count > 0)
+        {
+            _shells.Sort(static (a, b) => b.Far.CompareTo(a.Far));
+            UploadBones();
+            foreach ((EntityBase owner, _, int first, int count) in _shells)
+            {
+                GLES30.GlDepthFunc(GLES30.GlLequal);
+                (int First, int Count) bones = _bones.Of(owner);
+                gl.SetColorWrites(true);
+                gl.SetDepthWrites(false); // (the shell goes over every bone, also one that comes out in front of a bent limb)
+                if (bones.Count > 0) DrawBones(scene, _shellItems[first], bones.First, bones.Count);
+                gl.SetDepthWrites(true);
+                gl.SetColorWrites(false);
+                gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
+                for (int i = first; i < first + count; i++) DrawItem(_shellItems[i], scene);
+                gl.SetColorWrites(true);
+                gl.SetDepthWrites(false);
+                GLES30.GlDepthFunc(GLES30.GlEqual);
+                Vector4 weak = ThermalPalette.WeakSpot(owner);
+                GlNative.Uniform4f(U("u_weak"), weak.X, weak.Y, weak.Z, weak.W);
+                GLES30.GlUniform2f(U("u_xrayAlpha"), ThermalPalette.ShellFacing, ThermalPalette.ShellEdge);
+                _xrayShell = true;
+                for (int i = first; i < first + count; i++) DrawItem(_shellItems[i], scene);
+                _xrayShell = false;
+            }
+        }
+        if (panes)
+        {
+            gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
+            gl.SetColorWrites(true);
+            gl.SetDepthWrites(false);
+            GLES30.GlDepthFunc(GLES30.GlLequal);
+            GLES30.GlUniform2f(U("u_xrayAlpha"), ThermalPalette.SurfaceAlpha, ThermalPalette.SurfaceAlpha);
+            foreach (RenderItem item in solids)
+            {
+                if (item.HostXray) DrawItem(item, scene);
+            }
+        }
+        GLES30.GlDepthFunc(GLES30.GlLequal);
+        gl.SetStencilTest(true);
+    }
+
+    void UploadBones()
+    {
+        if (_bones.VertexCount == 0) return;
+        GlNative.BindBuffer(GLES30.GlArrayBuffer, _boneVbo);
+        GLES30.GlBufferData(GLES30.GlArrayBuffer, _bones.Vertices.Length * 4, null, GLES30.GlDynamicDraw);
+        GlNative.BufferSubData(GLES30.GlArrayBuffer, _bones.Vertices, _bones.VertexCount * XrayBones.Stride);
+    }
+
+    // `body`: one of its items, for the view its entity is carried on with (SmoothItemView)
+    void DrawBones(Scene scene, RenderItem body, int first, int count)
+    {
+        SmoothItemView(body, scene);
+        _layerGl.SetAlphaFilter(LayerAlphaFilter.Off);
+        GlNative.UniformMatrix4(U("u_bones"), 1, BoneIdentity);
+        SetMatrix(U("u_billboard"), Matrix4.Identity);
+        GlNative.Uniform1i(U("u_textured"), 0);
+        GlNative.Uniform1i(U("u_colorOverrideOn"), 0);
+        GlNative.Uniform1i(U("u_paletteOverrideOn"), 0);
+        GlNative.Uniform1i(U("u_polyMode"), 0);
+        GlNative.Uniform1f(U("u_matAlpha"), 1);
+        GlNative.Uniform1i(U("u_thermal"), ThermalPalette.Bone);
+        ThermalLight(scene, 1, 0);
+        GlNative.Disable(CullFaceCap);
+        GlNative.BindVertexArray(_boneVao);
+        GlNative.DrawArrays(GLES30.GlTriangles, first, count);
+    }
+}
