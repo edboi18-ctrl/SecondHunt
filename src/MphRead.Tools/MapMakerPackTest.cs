@@ -20,9 +20,11 @@ namespace MphRead
         // recorded 2026-11-27 from the tree before T1's edits (-mmsurvey packgolden): 69bc15d96de4b2e0 / 192449633ede4f1c /
         // 8ee1d3faf91815a6. Re-recorded 2026-11-28 [44a67de5] for B4's collision seam pass (MapCompiler.CollisionFaces lays flat
         // collision out again); with that pass off the three still match the pre-T1 values, so nothing else moved them
-        const string GoldenPublic = "b3b32939945c11e9";
-        const string GoldenRoom = "50a82bc6c7426e81";
-        const string GoldenPlay = "6c2fe15620f40937";
+        // Re-recorded 2026-12-28 for the flat mesh triangles joined in the collision (CollisionSeams.Join). The two rooms had
+        // already moved with the model's quads and strips (b2c0c46, 8e8f8b0); the public copy moved only here
+        const string GoldenPublic = "9eed42a099ce5744";
+        const string GoldenRoom = "05ad2cc0bf88819f";
+        const string GoldenPlay = "07bf7f9ab1151248";
 
         static string Hex(byte[] b) => Convert.ToHexString(SHA256.HashData(b))[..16].ToLowerInvariant();
 
