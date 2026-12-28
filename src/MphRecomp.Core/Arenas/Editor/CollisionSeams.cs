@@ -44,25 +44,28 @@ namespace MphRecomp.Arenas.Editor
         // an imported mesh comes as triangles, and the game handles many small faces badly: a hunter's sweep keeps the first 40
         // faces it touches (PlayerCollision) and counts a face from its plane and one edge, so on a finely cut floor the list
         // is full before the wall beside her is reached and she sinks through it; and the cut between the two halves of a flat
-        // face pushes her sideways like a real edge. So the triangles of one piece (tris[closed..], by marker) that lie in one
-        // plane are joined into convex polygons of up to MapOptimizer.MaxCollisionPoints corners, as in the game's own rooms.
+        // face pushes her sideways like a real edge, as does the seam between two flat pieces. So the mesh triangles
+        // (tris[closed..]) of one kind (the same collision flags) that lie in one plane are joined, across pieces too, into
+        // convex polygons of up to MapOptimizer.MaxCollisionPoints corners, as in the game's own rooms.
         // The rest, and faces eligible says no to (preset volumes over them go by each face's middle), stay as they are.
         // Drawing isn't touched
-        public static List<Polygon> Join(List<BlockMesher.Tri> tris, int closed, Func<BlockMesher.Tri, bool> eligible)
+        public static List<Polygon> Join<TKind>(List<BlockMesher.Tri> tris, int closed, Func<BlockMesher.Tri, bool> eligible,
+            Func<BlockMesher.Tri, TKind> kind) where TKind : notnull
         {
             var output = new List<Polygon>(tris.Count);
-            var pieces = new Dictionary<int, List<int>>();
+            var kinds = new Dictionary<TKind, List<int>>();
             for (int i = 0; i < tris.Count; i++)
             {
                 BlockMesher.Tri t = tris[i];
                 if (i >= closed && t.Min == MeshMesher.MeshMin && eligible(t))
                 {
-                    if (!pieces.TryGetValue(t.Size, out List<int>? list)) pieces[t.Size] = list = new List<int>();
+                    TKind key = kind(t);
+                    if (!kinds.TryGetValue(key, out List<int>? list)) kinds[key] = list = new List<int>();
                     list.Add(i);
                 }
                 else output.Add(Single(tris, i));
             }
-            foreach (List<int> piece in pieces.Values) output.AddRange(new Joiner(tris, piece).Run());
+            foreach (List<int> faces in kinds.Values) output.AddRange(new Joiner(tris, faces).Run());
             return output.OrderBy(p => p.First).ToList();
         }
 
@@ -83,10 +86,10 @@ namespace MphRecomp.Arenas.Editor
             readonly Dictionary<(int, int, int), int> _ids = new();
             readonly Dictionary<(int, int), List<int>> _edges = new();
 
-            public Joiner(List<BlockMesher.Tri> tris, List<int> piece)
+            public Joiner(List<BlockMesher.Tri> tris, List<int> faces)
             {
                 _tris = tris;
-                foreach (int i in piece)
+                foreach (int i in faces)
                 {
                     BlockMesher.Tri t = tris[i];
                     Vector3d n = Vector3d.Cross((Vector3d)t.B - (Vector3d)t.A, (Vector3d)t.C - (Vector3d)t.A) / 2;

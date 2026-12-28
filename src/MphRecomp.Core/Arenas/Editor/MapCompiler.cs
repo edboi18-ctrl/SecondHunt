@@ -148,7 +148,10 @@ namespace MphRecomp.Arenas.Editor
                 }
                 return true;
             }
-            List<CollisionSeams.Polygon> polygons = CollisionPolygons(collided, closedFaces, markers, out int closedKept, log: true);
+            // invisible pieces (collided only) are no walls either, and a polygon is a wall or not as a whole
+            HashSet<int> invisible = meshes?.CollideOnly.Select(t => t.Size).ToHashSet() ?? new HashSet<int>();
+            List<CollisionSeams.Polygon> polygons = CollisionPolygons(collided, closedFaces, markers, t => FaceTerrain(t, textures, baked), out int closedKept,
+                wall: t => !invisible.Contains(t.Size) && Blocks(t), log: true);
             // the mesh slivers CollisionFaces left out: still walls to the room portals
             int solidSlivers = 0;
             foreach (BlockMesher.Tri t in meshes?.Solid ?? new List<BlockMesher.Tri>())
@@ -254,14 +257,20 @@ namespace MphRecomp.Arenas.Editor
             return collided;
         }
 
-        // CollisionFaces, then the flat mesh triangles joined into polygons (CollisionSeams.Join; not under a preset volume).
-        // Bake and the editor's collision count both use it
+        // CollisionFaces, then the flat mesh triangles joined into polygons (CollisionSeams.Join; not under a preset volume),
+        // where the flags Bake gives them are the same. Bake and the editor's collision count both use it; the count leaves out
+        // wall (does the mesh face close a room part?), so PLAY can have a few more polygons where a see-through or invisible
+        // piece lies flush with a solid one
         public static List<CollisionSeams.Polygon> CollisionPolygons(List<BlockMesher.Tri> collided, int closed, IReadOnlyList<MapMarker>? markers,
-            out int closedKept, bool log = false)
+            Func<BlockMesher.Tri, Terrain> terrain, out int closedKept, Func<BlockMesher.Tri, bool>? wall = null, bool log = false)
         {
             List<BlockMesher.Tri> faces = CollisionFaces(collided, closed, markers, out closedKept, log);
             Func<BlockMesher.Tri, bool> clear = ClearOfPresets(markers);
-            List<CollisionSeams.Polygon> polygons = CollisionSeams.Join(faces, closedKept, clear);
+            List<CollisionSeams.Polygon> polygons = CollisionSeams.Join(faces, closedKept, clear, t =>
+            {
+                Terrain ground = terrain(t);
+                return (ground, BlockWorld.Slipperiness(t.Grip, ground), t.Surf & ~BlockWorld.SurfTypeMask, wall == null || wall(t));
+            });
             if (log && polygons.Count < faces.Count)
                 Console.WriteLine($"Map maker: {faces.Count - closedKept} mesh collision triangles joined into {polygons.Count - closedKept} polygons");
             return polygons;

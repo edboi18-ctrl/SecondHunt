@@ -602,6 +602,20 @@ namespace MphRead
                 $"an L is {ell.Collision.Count}, a two-sided wall {pane.Collision.Count}, a roof {roof.Collision.Count}, a square 4 mm off flat "
                 + $"{near.Collision.Count}, one 4 cm off {far.Collision.Count} (expected 2, 2, 2, 1, 2)");
 
+            // two flat pieces side by side are one polygon, unless their surfaces differ (a material's preset word)
+            lines.Add("o left");
+            Quad(0, 0, 0, 0, 0, 2, 2, 0, 2, 2, 0, 0);
+            lines.Add("o right");
+            Quad(2, 0, 0, 2, 0, 2, 4, 0, 2, 4, 0, 0);
+            MapCompiler.Baked alike = Baked("alike", out _);
+            lines.Add("usemtl plain");
+            Quad(0, 0, 0, 0, 0, 2, 2, 0, 2, 2, 0, 0);
+            lines.Add("usemtl pane (invisible)");
+            Quad(2, 0, 0, 2, 0, 2, 4, 0, 2, 4, 0, 0);
+            MapCompiler.Baked unlike = Baked("unlike", out _);
+            Check(alike.Collision.Count == 1 && unlike.Collision.Count == 2 && unlike.Wall.Count(w => w) == 1,
+                $"two flat pieces side by side are {alike.Collision.Count}, a solid and an invisible one {unlike.Collision.Count} (expected 1, 2)");
+
             // a hilly piece with a flat patch and a hole in it: every polygon convex, on its plane, and the same area as drawn
             lines.Add("o hills");
             var random = new Random(3);
