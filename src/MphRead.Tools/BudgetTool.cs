@@ -385,6 +385,7 @@ namespace MphRead
             }
             failed += TestImport();
             failed += TestSlivers();
+            failed += TestJoined();
             failed += TestQuads();
             Console.WriteLine(failed == 0 ? "All budget checks passed." : $"{failed} budget check(s) failed.");
             Environment.ExitCode = failed == 0 ? 0 : 1;
@@ -488,14 +489,151 @@ namespace MphRead
             // a ball of radius 0.4 dropped from above y = 2 to just over the floor, or onto it
             int Drop(float x, float z, float to) => CollisionDetection.CheckSphereBetweenPoints(candidates, new Vector3(x, 3, z),
                 new Vector3(x, to, z), 0.4f, results.Length, includeOffset: false, TestFlags.Players, null!, results);
-            bool counted = baked.Drawn.Count == 8 && baked.Collision.Count == 5 && baked.ExtraWalls.Count == 3;
+            bool counted = baked.Drawn.Count == 8 && baked.Collision.Count == 3 && baked.ExtraWalls.Count == 3;
             Console.WriteLine($"  [{(counted ? "PASS" : "FAIL")}] thin triangles: {baked.Drawn.Count} drawn, {baked.Collision.Count} collided, "
-                + $"{baked.ExtraWalls.Count} kept as walls for the room portals" + (counted ? "" : " (expected 8, 5, 3)"));
+                + $"{baked.ExtraWalls.Count} kept as walls for the room portals" + (counted ? "" : " (expected 8, 3, 3)"));
             int seam = Drop(4, 4, 0.2f), over = Drop(2.5f, 2, 1), beyond = Drop(5, 2, 1), narrow = Drop(2.3f, 6.004f, 1);
             bool hits = seam > 0 && over == 0 && beyond == 0 && narrow > 0;
             Console.WriteLine($"  [{(hits ? "PASS" : "FAIL")}] thin triangles in the game's sweep: {seam} hits on the floor over the strip, "
                 + $"{over} at the hanging one, {beyond} past its end, {narrow} at the 1 cm one" + (hits ? "" : " (expected some, 0, 0, some)"));
             return (counted ? 0 : 1) + (hits ? 0 : 1);
+        }
+
+        // flat mesh triangles joined into polygons: a room whose floor is cut into 450 triangles, where a hunter in the corner
+        // must still be told about both walls within the 40 faces the game asks for, and shapes that must join only so far
+        private static int TestJoined()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "mph-budgettest");
+            Directory.CreateDirectory(dir);
+            var lines = new List<string>();
+            int count = 0;
+            void Tri(params float[] p)
+            {
+                for (int i = 0; i < 9; i += 3)
+                {
+                    lines.Add(FormattableString.Invariant($"v {p[i]} {p[i + 1]} {p[i + 2]}"));
+                }
+                lines.Add($"f {count + 1} {count + 2} {count + 3}");
+                count += 3;
+            }
+            void Quad(params float[] p)
+            {
+                Tri(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]);
+                Tri(p[0], p[1], p[2], p[6], p[7], p[8], p[9], p[10], p[11]);
+            }
+            MapCompiler.Baked Baked(string name, out string file)
+            {
+                file = Path.Combine(dir, name + ".obj");
+                File.WriteAllLines(file, lines);
+                lines.Clear();
+                count = 0;
+                MapDocument doc = ImportDocument(file);
+                return MapCompiler.Bake(doc.World, null, doc.Markers, null);
+            }
+            static double Area(IEnumerable<Vector3> points)
+            {
+                Vector3[] p = points.ToArray();
+                Vector3 sum = Vector3.Zero;
+                for (int i = 1; i + 1 < p.Length; i++) sum += Vector3.Cross(p[i] - p[0], p[i + 1] - p[0]);
+                return sum.Length / 2;
+            }
+            int failed = 0;
+            void Check(bool ok, string what)
+            {
+                Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] joined collision: {what}");
+                if (!ok) failed++;
+            }
+            MeshImport.GameTextures.Source = () => Array.Empty<(string, int, int, byte[])>();
+            MeshImport.GameTextures.Reset();
+
+            lines.Add("o room");
+            for (int x = 0; x < 15; x++)
+            {
+                for (int z = 0; z < 15; z++)
+                {
+                    float x0 = x * 0.4f, x1 = (x + 1) * 0.4f, z0 = z * 0.4f, z1 = (z + 1) * 0.4f;
+                    Quad(x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0);
+                }
+            }
+            Quad(0, 0, 0, 6, 0, 0, 6, 3, 0, 0, 3, 0);
+            Quad(0, 0, 0, 0, 3, 0, 0, 3, 6, 0, 0, 6);
+            MapCompiler.Baked room = Baked("cut-floor", out string roomFile);
+            int floor = room.Collision.Count(f => f.Plane.Y > 0.99f);
+            double area = room.Collision.Where(f => f.Plane.Y > 0.99f).Sum(f => Area(f.Points));
+            Check(room.Drawn.Count == 454 && floor <= 4 && room.Collision.Count == floor + 2 && Math.Abs(area - 36) < 0.01,
+                $"a floor of 450 triangles is {floor} polygons over {area:0.00} square units, {room.Drawn.Count} triangles still drawn");
+            // the game's own sweep, into the corner, for the 40 faces PlayerCollision asks for
+            MapDocument roomDoc = ImportDocument(roomFile);
+            string compiled = MapCompiler.Compile(roomDoc.World, Path.Combine(dir, "cut-floor"), new Vector3(3, 0, 3), 0, null, autoPortals: false,
+                markers: roomDoc.Markers);
+            CollisionInstance collision = Formats.Collision.Collision.GetCollision(Metadata.GetRoomByName(compiled).Item1!);
+            var candidates = ((MphCollisionInfo)collision.Info).Entries.Where(e => e.DataCount > 0)
+                .Select(e => new CollisionCandidate(collision, e)).ToList();
+            var results = new CollisionResult[40];
+            int hits = CollisionDetection.CheckSphereBetweenPoints(candidates, new Vector3(0.7f, 0.6f, 0.7f), new Vector3(0.4f, 0.4f, 0.4f), 0.8f,
+                results.Length, includeOffset: true, TestFlags.Players, null!, results);
+            bool wallX = results.Take(hits).Any(r => r.Plane.X > 0.99f), wallZ = results.Take(hits).Any(r => r.Plane.Z > 0.99f);
+            Check(hits < 40 && wallX && wallZ, $"a hunter in its corner touches {hits} faces, {(wallX && wallZ ? "both walls among them" : "NOT both walls")}");
+
+            // an L (never one convex polygon), a wall with a front and a back, a roof of two slopes, and a square whose one
+            // corner is 4 mm off the plane (joined) beside one 4 cm off (not)
+            lines.Add("o ell");
+            Quad(0, 0, 0, 0, 0, 2, 2, 0, 2, 2, 0, 0);
+            Quad(2, 0, 0, 2, 0, 2, 4, 0, 2, 4, 0, 0);
+            Quad(0, 0, 2, 0, 0, 4, 2, 0, 4, 2, 0, 2);
+            MapCompiler.Baked ell = Baked("ell", out _);
+            lines.Add("o pane");
+            Quad(0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 3, 0);
+            Quad(0, 0, 0, 0, 3, 0, 4, 3, 0, 4, 0, 0);
+            MapCompiler.Baked pane = Baked("pane", out _);
+            lines.Add("o roof");
+            Quad(0, 0, 0, 0, 0, 4, 2, 0.2f, 4, 2, 0.2f, 0);
+            Quad(2, 0.2f, 0, 2, 0.2f, 4, 4, 0, 4, 4, 0, 0);
+            MapCompiler.Baked roof = Baked("roof", out _);
+            lines.Add("o near");
+            Quad(0, 0, 0, 0, 0, 2, 2, 0.004f, 2, 2, 0, 0);
+            MapCompiler.Baked near = Baked("near", out _);
+            lines.Add("o far");
+            Quad(0, 0, 0, 0, 0, 2, 2, 0.04f, 2, 2, 0, 0);
+            MapCompiler.Baked far = Baked("far", out _);
+            bool sides = pane.Collision.Count == 2 && pane.Collision[0].Plane.Z * pane.Collision[1].Plane.Z < 0;
+            Check(ell.Collision.Count == 2 && Math.Abs(ell.Collision.Sum(f => Area(f.Points)) - 12) < 0.01 && sides && roof.Collision.Count == 2
+                && near.Collision.Count == 1 && far.Collision.Count == 2,
+                $"an L is {ell.Collision.Count}, a two-sided wall {pane.Collision.Count}, a roof {roof.Collision.Count}, a square 4 mm off flat "
+                + $"{near.Collision.Count}, one 4 cm off {far.Collision.Count} (expected 2, 2, 2, 1, 2)");
+
+            // a hilly piece with a flat patch and a hole in it: every polygon convex, on its plane, and the same area as drawn
+            lines.Add("o hills");
+            var random = new Random(3);
+            var heights = new float[21, 21];
+            for (int x = 0; x <= 20; x++)
+                for (int z = 0; z <= 20; z++) heights[x, z] = x is > 4 and < 16 && z is > 4 and < 16 ? 1 : (float)random.NextDouble() * 1.5f;
+            for (int x = 0; x < 20; x++)
+            {
+                for (int z = 0; z < 20; z++)
+                {
+                    if (x is > 8 and < 11 && z is > 8 and < 11) continue;
+                    Quad(x, heights[x, z], z, x, heights[x, z + 1], z + 1, x + 1, heights[x + 1, z + 1], z + 1, x + 1, heights[x + 1, z], z);
+                }
+            }
+            MapCompiler.Baked hills = Baked("hills", out _);
+            MeshImport.GameTextures.Source = null;
+            MeshImport.GameTextures.Reset();
+            double drawn = hills.Drawn.Sum(t => Area(new[] { t.A, t.B, t.C })), solid = hills.Collision.Sum(f => Area(f.Points));
+            bool shaped = hills.Collision.All(f =>
+            {
+                Vector3 n = f.Plane.Xyz;
+                for (int i = 0; i < f.Points.Count; i++)
+                {
+                    Vector3 a = f.Points[i], b = f.Points[(i + 1) % f.Points.Count], c = f.Points[(i + 2) % f.Points.Count];
+                    if (Vector3.Dot(Vector3.Cross(b - a, c - b), n) <= 0 || MathF.Abs(Vector3.Dot(n, a) - f.Plane.W) > 0.007f) return false;
+                }
+                return f.Points.Count <= MapOptimizer.MaxCollisionPoints;
+            });
+            Check(shaped && Math.Abs(drawn - solid) < 0.05 && hills.Collision.Count < hills.Drawn.Count - 150,
+                $"hills with a flat patch: {hills.Drawn.Count} triangles, {hills.Collision.Count} polygons, area {drawn:0.00} and {solid:0.00}"
+                + (shaped ? "" : ", NOT all convex and flat"));
+            return failed;
         }
 
         // two 12 x 12 rooms, 6 high, side by side along x; the wall between them has a doorway 2 wide and 3 high

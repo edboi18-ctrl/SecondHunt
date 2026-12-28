@@ -31,6 +31,207 @@ namespace MphRecomp.Arenas.Editor
             return Vector3d.Cross(b - a, c - a).Length <= SliverWidth * longest;
         }
 
+        // one polygon of the room's collision: its corners, its plane, a triangle it was made from (for its texture, surface
+        // and grip) and that triangle's place in the list it came from
+        public readonly record struct Polygon(BlockMesher.Tri Face, Vector3[] Points, Vector4 Plane, int First);
+
+        const double FlatDot = 0.9985;      // joined mesh triangles face the same way within 3 degrees (a thin one's normal is
+        const double FlatGap = 0.006;       // coarse), and no corner is further than this from their common plane
+        const double LineGap = 0.001;       // a corner this close to the line between its neighbours is left out
+        const double OutlineGap = 0.002;    // what leaving corners out may move the outline by, all together
+        const int MaxJoined = 512;          // triangles in one polygon, so a huge flat piece stays quick to join
+
+        // an imported mesh comes as triangles, and the game handles many small faces badly: a hunter's sweep keeps the first 40
+        // faces it touches (PlayerCollision) and counts a face from its plane and one edge, so on a finely cut floor the list
+        // is full before the wall beside her is reached and she sinks through it; and the cut between the two halves of a flat
+        // face pushes her sideways like a real edge. So the triangles of one piece (tris[closed..], by marker) that lie in one
+        // plane are joined into convex polygons of up to MapOptimizer.MaxCollisionPoints corners, as in the game's own rooms.
+        // The rest, and faces eligible says no to (preset volumes over them go by each face's middle), stay as they are.
+        // Drawing isn't touched
+        public static List<Polygon> Join(List<BlockMesher.Tri> tris, int closed, Func<BlockMesher.Tri, bool> eligible)
+        {
+            var output = new List<Polygon>(tris.Count);
+            var pieces = new Dictionary<int, List<int>>();
+            for (int i = 0; i < tris.Count; i++)
+            {
+                BlockMesher.Tri t = tris[i];
+                if (i >= closed && t.Min == MeshMesher.MeshMin && eligible(t))
+                {
+                    if (!pieces.TryGetValue(t.Size, out List<int>? list)) pieces[t.Size] = list = new List<int>();
+                    list.Add(i);
+                }
+                else output.Add(Single(tris, i));
+            }
+            foreach (List<int> piece in pieces.Values) output.AddRange(new Joiner(tris, piece).Run());
+            return output.OrderBy(p => p.First).ToList();
+        }
+
+        static Polygon Single(List<BlockMesher.Tri> tris, int i)
+        {
+            BlockMesher.Tri t = tris[i];
+            return new Polygon(t, new[] { t.A, t.B, t.C }, new Vector4(t.Normal, Vector3.Dot(t.Normal, t.A)), i);
+        }
+
+        sealed class Joiner
+        {
+            // Corners: point ids in winding order. Normal: the winding's, as long as the area. Faces: the triangles in it
+            sealed record Part(List<int> Corners, Vector3d Normal, bool Flipped, List<int> Faces);
+
+            readonly List<BlockMesher.Tri> _tris;
+            readonly List<Part?> _parts = new();
+            readonly List<Vector3> _points = new();
+            readonly Dictionary<(int, int, int), int> _ids = new();
+            readonly Dictionary<(int, int), List<int>> _edges = new();
+
+            public Joiner(List<BlockMesher.Tri> tris, List<int> piece)
+            {
+                _tris = tris;
+                foreach (int i in piece)
+                {
+                    BlockMesher.Tri t = tris[i];
+                    Vector3d n = Vector3d.Cross((Vector3d)t.B - (Vector3d)t.A, (Vector3d)t.C - (Vector3d)t.A) / 2;
+                    _parts.Add(new Part(new List<int> { Id(t.A), Id(t.B), Id(t.C) }, n, Vector3d.Dot(n, (Vector3d)t.Normal) < 0, new List<int> { i }));
+                    Link(_parts.Count - 1);
+                }
+            }
+
+            // the point's id: points the collision file stores alike (whole 1/4096s) are one
+            int Id(Vector3 v)
+            {
+                var key = ((int)(v.X * 4096), (int)(v.Y * 4096), (int)(v.Z * 4096));
+                if (!_ids.TryGetValue(key, out int id))
+                {
+                    _ids[key] = id = _points.Count;
+                    _points.Add(v);
+                }
+                return id;
+            }
+
+            Vector3d At(int id) => (Vector3d)_points[id];
+
+            void Link(int p)
+            {
+                List<int> c = _parts[p]!.Corners;
+                for (int i = 0; i < c.Count; i++)
+                {
+                    var edge = (c[i], c[(i + 1) % c.Count]);
+                    if (!_edges.TryGetValue(edge, out List<int>? list)) _edges[edge] = list = new List<int>(1);
+                    list.Add(p);
+                }
+            }
+
+            void Unlink(int p)
+            {
+                List<int> c = _parts[p]!.Corners;
+                for (int i = 0; i < c.Count; i++) _edges[(c[i], c[(i + 1) % c.Count])].Remove(p);
+                _parts[p] = null;
+            }
+
+            public IEnumerable<Polygon> Run()
+            {
+                // a polygon joined late can open the way for one passed before it
+                for (bool changed = true; changed;)
+                {
+                    changed = false;
+                    for (int p = 0; p < _parts.Count; p++)
+                        while (_parts[p] != null && Grow(p)) changed = true;
+                }
+                foreach (Part? part in _parts)
+                {
+                    if (part == null) continue;
+                    if (part.Faces.Count == 1) yield return Single(_tris, part.Faces[0]);
+                    else yield return new Polygon(_tris[part.Faces[0]], part.Corners.Select(c => _points[c]).ToArray(), PlaneOf(part), part.Faces.Min());
+                }
+            }
+
+            // joins p with a neighbour across one of its edges, if any fits
+            bool Grow(int p)
+            {
+                List<int> c = _parts[p]!.Corners;
+                for (int i = 0; i < c.Count; i++)
+                {
+                    int a = c[i], b = c[(i + 1) % c.Count];
+                    if (!_edges.TryGetValue((b, a), out List<int>? others)) continue;
+                    foreach (int q in others)
+                    {
+                        if (q == p || Joined(_parts[p]!, _parts[q]!, a, b) is not { } joined) continue;
+                        Unlink(p);
+                        Unlink(q);
+                        _parts[p] = joined;
+                        Link(p);
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // the two as one convex polygon, or null. a -> b: p's edge, which q has the other way round
+            Part? Joined(Part p, Part q, int a, int b)
+            {
+                if (p.Flipped != q.Flipped || p.Faces.Count + q.Faces.Count > MaxJoined) return null;
+                if (Vector3d.Dot(p.Normal, q.Normal) < FlatDot * p.Normal.Length * q.Normal.Length) return null;
+                // p from b round to a, then q from a round to b without its ends
+                var c = new List<int>(p.Corners.Count + q.Corners.Count);
+                int at = p.Corners.IndexOf(b);
+                for (int k = 0; k < p.Corners.Count; k++) c.Add(p.Corners[(at + k) % p.Corners.Count]);
+                at = q.Corners.IndexOf(a);
+                for (int k = 1; k < q.Corners.Count - 1; k++) c.Add(q.Corners[(at + k) % q.Corners.Count]);
+                if (c.Distinct().Count() != c.Count) return null;   // they touch along more than this edge (a hole)
+                Vector3d normal = p.Normal + q.Normal;
+                double area = normal.Length;
+                Vector3d n = normal / area;
+                for (int i = 0; i < c.Count && c.Count > 3; i++)
+                {
+                    Vector3d before = At(c[(i + c.Count - 1) % c.Count]), here = At(c[i]), after = At(c[(i + 1) % c.Count]);
+                    Vector3d line = after - before;
+                    if (Vector3d.Dot(here - before, after - here) <= 0 || Vector3d.Cross(here - before, line).Length > LineGap * line.Length) continue;
+                    c.RemoveAt(i);
+                    i = -1;
+                }
+                if (c.Count > MapOptimizer.MaxCollisionPoints) return null;
+                double level = 0, covered = 0, around = 0;
+                foreach (int id in c) level += Vector3d.Dot(n, At(id)) / c.Count;
+                var sides = new (Vector3d In, double Off)[c.Count];
+                for (int i = 0; i < c.Count; i++)
+                {
+                    Vector3d v0 = At(c[i]), v1 = At(c[(i + 1) % c.Count]), v2 = At(c[(i + 2) % c.Count]);
+                    if (Vector3d.Dot(Vector3d.Cross(v1 - v0, v2 - v1), n) <= 0) return null;
+                    Vector3d inward = Vector3d.Cross(n, v1 - v0).Normalized();
+                    sides[i] = (inward, Vector3d.Dot(inward, v0));
+                    covered += Vector3d.Dot(Vector3d.Cross(v0 - At(c[0]), v1 - At(c[0])), n) / 2;
+                    around += (v1 - v0).Length;
+                }
+                // the same ground as the triangles covered: nothing left outside, nothing added, nothing covered twice
+                if (Math.Abs(covered - area) > OutlineGap * around) return null;
+                var faces = new List<int>(p.Faces.Count + q.Faces.Count);
+                faces.AddRange(p.Faces);
+                faces.AddRange(q.Faces);
+                foreach (int f in faces)
+                {
+                    BlockMesher.Tri t = _tris[f];
+                    if (Vector3d.Dot((Vector3d)t.Normal, p.Flipped ? -n : n) < FlatDot * t.Normal.Length) return null;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        Vector3d v = (Vector3d)(k == 0 ? t.A : k == 1 ? t.B : t.C);
+                        if (Math.Abs(Vector3d.Dot(n, v) - level) > FlatGap) return null;
+                        foreach ((Vector3d inward, double off) in sides)
+                            if (Vector3d.Dot(inward, v) < off - OutlineGap) return null;
+                    }
+                }
+                return new Part(c, normal, p.Flipped, faces);
+            }
+
+            // the biggest triangle's own plane where every corner lies in it, else the one through the middle of them all
+            Vector4 PlaneOf(Part part)
+            {
+                BlockMesher.Tri big = part.Faces.Select(f => _tris[f]).MaxBy(t => Vector3.Cross(t.B - t.A, t.C - t.A).LengthSquared);
+                float d = Vector3.Dot(big.Normal, big.A);
+                if (part.Corners.All(c => Math.Abs(Vector3.Dot(big.Normal, _points[c]) - d) <= 1 / 4096f)) return new Vector4(big.Normal, d);
+                Vector3d n = part.Normal.Normalized() * (part.Flipped ? -1 : 1);
+                return new Vector4((Vector3)n, (float)part.Corners.Average(c => Vector3d.Dot(n, At(c))));
+            }
+        }
+
         // tris[0..closed) are the closed pieces' faces; the rest are passed through unchanged after them. kept: how many
         // faces the closed part has now (the caller's wall test counts with it).
         public static List<BlockMesher.Tri> Trim(List<BlockMesher.Tri> tris, int closed, Func<BlockMesher.Tri, bool> stops,

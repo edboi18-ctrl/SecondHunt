@@ -116,6 +116,7 @@ namespace MphRecomp.Arenas.Editor
             // collides with only every k-th small one (big floor triangles always), so the floor stays solid
             static bool Big(BlockMesher.Tri t) =>
                 Vector3.Distance(t.A, t.B) > 2 || Vector3.Distance(t.B, t.C) > 2 || Vector3.Distance(t.A, t.C) > 2;
+            static bool BigPolygon(CollisionSeams.Polygon p) => p.Points.Any(a => p.Points.Any(b => Vector3.Distance(a, b) > 2));
             int stride = 1;
             if (perfRenderOnly && collided.Count > TriangleHardLimit)
             {
@@ -147,7 +148,7 @@ namespace MphRecomp.Arenas.Editor
                 }
                 return true;
             }
-            collided = CollisionFaces(collided, closedFaces, markers, out int closedKept, log: true);
+            List<CollisionSeams.Polygon> polygons = CollisionPolygons(collided, closedFaces, markers, out int closedKept, log: true);
             // the mesh slivers CollisionFaces left out: still walls to the room portals
             int solidSlivers = 0;
             foreach (BlockMesher.Tri t in meshes?.Solid ?? new List<BlockMesher.Tri>())
@@ -160,16 +161,17 @@ namespace MphRecomp.Arenas.Editor
             }
             int wallFaces = closedKept + tris.Count - closedFaces - solidSlivers;
             int triIndex = 0;
-            foreach (BlockMesher.Tri t in collided)
+            foreach (CollisionSeams.Polygon polygon in polygons)
             {
-                Vector3 n = t.Normal;
-                bool wall = triIndex < wallFaces && Blocks(t);
-                if (triIndex++ % stride != 0 && !Big(t))
+                BlockMesher.Tri t = polygon.Face;
+                Vector3 n = polygon.Plane.Xyz;
+                bool wall = polygon.First < wallFaces && Blocks(t);
+                if (triIndex++ % stride != 0 && !BigPolygon(polygon))
                 {
-                    if (wall) baked.ExtraWalls.Add((t.A, t.B, t.C));
+                    if (wall) baked.ExtraWalls.AddRange(Fan(polygon.Points));
                     goto drawnOnly;
                 }
-                var ed = new CollisionDataEditor { Plane = TriPlane(t), LayerMask = (ushort)(4 | PrimaryAxis(n)) };
+                var ed = new CollisionDataEditor { Plane = polygon.Plane, LayerMask = (ushort)(4 | PrimaryAxis(n)) };
                 // the surface type (footsteps, beam splats): the face's own (E4) or its texture's; lava burns unless the map
                 // turned lava damage off, acid always burns (vanilla: the Damaging flag, 1 a tick in 8 like lava)
                 Terrain terrain = FaceTerrain(t, textures, baked);
@@ -205,12 +207,15 @@ namespace MphRecomp.Arenas.Editor
                     }
                     if (hit) baked.PresetFaces++;
                 }
-                ed.Points.Add(t.A); ed.Points.Add(t.B); ed.Points.Add(t.C);
+                ed.Points.AddRange(polygon.Points);
                 baked.Collision.Add(ed);
                 baked.Wall.Add(wall);
             drawnOnly:
-                baked.Min = Vector3.ComponentMin(baked.Min, Vector3.ComponentMin(t.A, Vector3.ComponentMin(t.B, t.C)));
-                baked.Max = Vector3.ComponentMax(baked.Max, Vector3.ComponentMax(t.A, Vector3.ComponentMax(t.B, t.C)));
+                foreach (Vector3 point in polygon.Points)
+                {
+                    baked.Min = Vector3.ComponentMin(baked.Min, point);
+                    baked.Max = Vector3.ComponentMax(baked.Max, point);
+                }
             }
             foreach (BlockMesher.Tri t in meshes?.DrawOnly ?? new List<BlockMesher.Tri>())
             {
@@ -226,21 +231,16 @@ namespace MphRecomp.Arenas.Editor
         // strips laid out again as few big rectangles (the game pushes a hunter off a neighbouring polygon's edge, so thin
         // strips pushed Samus along a cut's edge). Faces players pass (hologram, shoot-through) take no part in (1), faces
         // under a preset volume keep their own in (2) (the presets go by each face's middle); (3) mesh triangles too thin to
-        // collide with properly are left out (CollisionSeams.IsSliver; still drawn). Bake and the editor's
-        // collision count both use it. closedKept: how many faces the closed part has now (they stay first)
+        // collide with properly are left out (CollisionSeams.IsSliver; still drawn).
+        // closedKept: how many faces the closed part has now (they stay first)
         public static List<BlockMesher.Tri> CollisionFaces(List<BlockMesher.Tri> collided, int closed, IReadOnlyList<MapMarker>? markers, out int closedKept,
             bool log = false)
         {
             var volumes = (markers ?? Array.Empty<MapMarker>()).Where(m => m.Kind == MapMarker.Volume && m.SX > 0 && m.SY > 0 && m.SZ > 0).ToList();
-            var boxes = volumes.Where(v => v.ItemType >= MapMarker.VolHologram && v.ItemType <= MapMarker.VolNoScan).Select(v => v.VolumeBox()).ToList();
             var hollow = volumes.Where(v => v.ItemType == MapMarker.VolHologram || v.ItemType == MapMarker.VolShootThrough).Select(v => v.VolumeBox()).ToList();
             collided = CollisionSeams.Trim(collided, closed, t => (t.Surf & (BlockWorld.SurfHologram | BlockWorld.SurfShootThrough)) == 0
                 && (hollow.Count == 0 || !hollow.Any(b => Inside(b, (t.A + t.B + t.C) / 3))), out closedKept, out int dropped, out int cut);
-            collided = CollisionSeams.Regrid(collided, closedKept, t =>
-            {
-                Vector3 lo = Vector3.ComponentMin(t.A, Vector3.ComponentMin(t.B, t.C)), hi = Vector3.ComponentMax(t.A, Vector3.ComponentMax(t.B, t.C));
-                return !boxes.Any(b => lo.X <= b.Max.X && hi.X >= b.Min.X && lo.Y <= b.Max.Y && hi.Y >= b.Min.Y && lo.Z <= b.Max.Z && hi.Z >= b.Min.Z);
-            }, out closedKept, out int before, out int after);
+            collided = CollisionSeams.Regrid(collided, closedKept, ClearOfPresets(markers), out closedKept, out int before, out int after);
             var faces = new List<BlockMesher.Tri>(collided.Count);
             for (int i = 0; i < collided.Count; i++)
             {
@@ -252,6 +252,31 @@ namespace MphRecomp.Arenas.Editor
             if (log && dropped + cut > 0) Console.WriteLine($"Map maker: {dropped} collision faces between pieces left out, {cut} cut down to their open part");
             if (log && before > 0) Console.WriteLine($"Map maker: {before} flat collision rectangles laid out again as {after}");
             return collided;
+        }
+
+        // CollisionFaces, then the flat mesh triangles joined into polygons (CollisionSeams.Join; not under a preset volume).
+        // Bake and the editor's collision count both use it
+        public static List<CollisionSeams.Polygon> CollisionPolygons(List<BlockMesher.Tri> collided, int closed, IReadOnlyList<MapMarker>? markers,
+            out int closedKept, bool log = false)
+        {
+            List<BlockMesher.Tri> faces = CollisionFaces(collided, closed, markers, out closedKept, log);
+            Func<BlockMesher.Tri, bool> clear = ClearOfPresets(markers);
+            List<CollisionSeams.Polygon> polygons = CollisionSeams.Join(faces, closedKept, clear);
+            if (log && polygons.Count < faces.Count)
+                Console.WriteLine($"Map maker: {faces.Count - closedKept} mesh collision triangles joined into {polygons.Count - closedKept} polygons");
+            return polygons;
+        }
+
+        // no preset volume (hologram, shoot-through, reflecting, no-scan) reaches the face
+        static Func<BlockMesher.Tri, bool> ClearOfPresets(IReadOnlyList<MapMarker>? markers)
+        {
+            var boxes = (markers ?? Array.Empty<MapMarker>()).Where(m => m.Kind == MapMarker.Volume && m.SX > 0 && m.SY > 0 && m.SZ > 0
+                && m.ItemType >= MapMarker.VolHologram && m.ItemType <= MapMarker.VolNoScan).Select(v => v.VolumeBox()).ToList();
+            return t =>
+            {
+                Vector3 lo = Vector3.ComponentMin(t.A, Vector3.ComponentMin(t.B, t.C)), hi = Vector3.ComponentMax(t.A, Vector3.ComponentMax(t.B, t.C));
+                return !boxes.Any(b => lo.X <= b.Max.X && hi.X >= b.Min.X && lo.Y <= b.Max.Y && hi.Y >= b.Min.Y && lo.Z <= b.Max.Z && hi.Z >= b.Min.Z);
+            };
         }
 
         // the plain checker as a DS direct-colour texture from its editor picture (TextureLibrary.PlainEntry), tiled like the
@@ -585,9 +610,6 @@ namespace MphRecomp.Arenas.Editor
         // the texture a water volume's surface uses (the library's Glass)
         public const int WaterTexture = 61;
 
-        // a baked face's collision plane
-        static Vector4 TriPlane(BlockMesher.Tri t) => new(t.Normal, Vector3.Dot(t.Normal, t.A));
-
         static bool IsWall(MapMarker v) => v.Kind == MapMarker.Volume && v.SX > 0 && v.SY > 0 && v.SZ > 0
             && v.ItemType is MapMarker.VolWallPlayers or MapMarker.VolWallShots or MapMarker.VolWall;
 
@@ -625,7 +647,7 @@ namespace MphRecomp.Arenas.Editor
         }
 
         // the room's collision file size, counted with the packer's own lists (RepackCollision's MphCollisionLists): the faces
-        // (the baked collision, or the triangles Bake collides: blocks, shapes, solid and collide-only mesh pieces) plus the
+        // (the baked collision, or the polygons Bake collides: blocks, shapes, solid and collide-only mesh pieces) plus the
         // markers' invisible walls and elements, as CompileBaked adds them. The format holds 65,535 polygons, points and
         // planes; past any of them the match can't start
         public static MphCollisionLists CollisionSize(IEnumerable<CollisionDataEditor> faces, IReadOnlyList<MapMarker>? markers)
@@ -636,15 +658,10 @@ namespace MphRecomp.Arenas.Editor
             return lists;
         }
 
-        public static MphCollisionLists CollisionSize(IEnumerable<BlockMesher.Tri> collided, IReadOnlyList<MapMarker>? markers)
+        public static MphCollisionLists CollisionSize(IEnumerable<CollisionSeams.Polygon> collided, IReadOnlyList<MapMarker>? markers)
         {
             var lists = new MphCollisionLists();
-            var corners = new Vector3[3];
-            foreach (BlockMesher.Tri t in collided)
-            {
-                corners[0] = t.A; corners[1] = t.B; corners[2] = t.C;
-                lists.Add(corners, TriPlane(t));
-            }
+            foreach (CollisionSeams.Polygon p in collided) lists.Add(p.Points, p.Plane);
             AddMarkerCollision(lists, markers);
             return lists;
         }

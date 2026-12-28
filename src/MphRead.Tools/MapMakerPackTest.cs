@@ -442,7 +442,7 @@ namespace MphRead
                 collided.AddRange(meshes.Solid);
                 collided.AddRange(meshes.CollideOnly);
                 // B4 [44a67de5]: with Bake's seam / strip passes, as MapEditorScreen.CollisionSize counts
-                MphRead.Utility.MphCollisionLists editor = MapCompiler.CollisionSize(MapCompiler.CollisionFaces(collided, closed, doc.Markers, out _), doc.Markers);
+                MphRead.Utility.MphCollisionLists editor = MapCompiler.CollisionSize(MapCompiler.CollisionPolygons(collided, closed, doc.Markers, out _), doc.Markers);
                 double editorMs = clock.Elapsed.TotalMilliseconds;
                 // what PLAY compiles (Bake, not optimized), counted and packed
                 MapCompiler.Baked baked = MapCompiler.Bake(doc.World, tex, doc.Markers, MapLighting.From(doc), doc.LavaDamage);
