@@ -11,8 +11,8 @@ namespace MphRecomp.App;
 // The x-ray half of the x-ray visor (CampaignRenderer.Thermal.cs is the heat half and its button): hunters and enemies are
 // see-through shells, dense along the outline and thin where they face you, with their skeletons inside and the game's own
 // weak spots white; a room surface marked (xray) is a faint pane. All of them are kept out of the solid layers (so what's
-// behind shows) and drawn here between the solids and the translucent layers, farthest body first: its bones, then its
-// nearest surface once a pixel, blended. A cloaked body stays in the layers, as faint as without this.
+// behind shows) and drawn here between the decals and the translucent layers, farthest body first: its bones, cut off at its
+// outline, then its nearest surface once a pixel, blended. A cloaked body stays in the layers, as faint as without this.
 internal sealed partial class CampaignRenderer
 {
     readonly XrayBones _bones = new(); // noted with the scene's draws while the visor is on (XrayBones.Active)
@@ -21,6 +21,7 @@ internal sealed partial class CampaignRenderer
     static readonly float[] BoneIdentity = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     int _boneVao, _boneVbo;
     bool _xrayHold; // the solid layers: DrawItem leaves out what DrawXrayBodies draws
+    bool _xrayPanes; // the depth rebuild: DrawItem leaves out the marked surfaces only
     bool _xrayShell; // DrawItem: this item as a shell
 
     void XrayGlInit()
@@ -37,14 +38,15 @@ internal sealed partial class CampaignRenderer
     }
 
     // DrawItem, in the solid layers
-    bool XrayHolds(RenderItem item) => _xrayHold && (item.HostXray || IsShell(item));
+    bool XrayHolds(RenderItem item) => item.HostXray ? _xrayHold || _xrayPanes : _xrayHold && IsShell(item);
 
     // a body's own solid surface; what's cloaked, an effect or the first-person gun isn't
     static bool IsShell(RenderItem item) => item.Type == RenderItemType.Mesh && item.Alpha >= 0.99f && !item.HostEffect
         && !item.HostViewmodel && !item.HostOneLayer && !item.Wireframe && item.OverrideColor == null
         && (item.Lighting || item.RenderMode != RenderMode.Translucent) && ThermalPalette.IsBody(item.HostOwner);
 
-    // Render, once the depth buffer holds the solids and before the translucent layers (which set their own state again)
+    // Render, once the depth buffer holds the solids and before the translucent layers (the depth rebuild then has the shells,
+    // as solid bodies). The stencil is 0 all over here, as the solids left it, and is 0 again afterwards.
     void DrawXrayBodies(Scene scene, IReadOnlyList<RenderItem> solids)
     {
         if (!_xrayHold) return;
@@ -68,7 +70,6 @@ internal sealed partial class CampaignRenderer
         }
         if (_shells.Count == 0 && !panes) return;
         ILayerGl gl = _layerGl;
-        gl.SetStencilTest(false);
         gl.SetBlending(true);
         GLES30.GlBlendFunc(GLES30.GlSrcAlpha, GLES30.GlOneMinusSrcAlpha);
         if (_shells.Count > 0)
@@ -79,16 +80,34 @@ internal sealed partial class CampaignRenderer
             {
                 GLES30.GlDepthFunc(GLES30.GlLequal);
                 (int First, int Count) bones = _bones.Of(owner);
-                gl.SetColorWrites(true);
-                gl.SetDepthWrites(false); // (the shell goes over every bone, also one that comes out in front of a bent limb)
-                if (bones.Count > 0) DrawBones(scene, _shellItems[first], bones.First, bones.Count);
-                gl.SetDepthWrites(true);
                 gl.SetColorWrites(false);
                 gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
+                if (bones.Count > 0)
+                {
+                    // the pixels the body shows at, then its bones there only: a joint can lie outside a bent limb. Without
+                    // depth writes, so the shell goes over every bone
+                    gl.SetDepthWrites(false);
+                    gl.SetStencilFunc(LayerStencilFunc.Always, 1, 0xFF);
+                    gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Replace);
+                    for (int i = first; i < first + count; i++) DrawItem(_shellItems[i], scene);
+                    gl.SetStencilFunc(LayerStencilFunc.Equal, 1, 0xFF);
+                    gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Keep);
+                    gl.SetColorWrites(true);
+                    DrawBones(scene, _shellItems[first], bones.First, bones.Count);
+                    gl.SetColorWrites(false);
+                    gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
+                }
+                // its depth, and 1 in the stencil wherever it shows
+                gl.SetStencilFunc(LayerStencilFunc.Always, 1, 0xFF);
+                gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Replace);
+                gl.SetDepthWrites(true);
                 for (int i = first; i < first + count; i++) DrawItem(_shellItems[i], scene);
                 gl.SetColorWrites(true);
                 gl.SetDepthWrites(false);
                 GLES30.GlDepthFunc(GLES30.GlEqual);
+                // the first fragment at a pixel takes it back to 0, so two faces in one place aren't blended twice
+                gl.SetStencilFunc(LayerStencilFunc.Equal, 1, 0xFF);
+                gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Zero);
                 Vector4 weak = ThermalPalette.WeakSpot(owner);
                 GlNative.Uniform4f(U("u_weak"), weak.X, weak.Y, weak.Z, weak.W);
                 GLES30.GlUniform2f(U("u_xrayAlpha"), ThermalPalette.ShellFacing, ThermalPalette.ShellEdge);
@@ -97,6 +116,8 @@ internal sealed partial class CampaignRenderer
                 _xrayShell = false;
             }
         }
+        gl.SetStencilFunc(LayerStencilFunc.Always, 0, 0xFF);
+        gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Keep);
         if (panes)
         {
             gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
@@ -109,8 +130,10 @@ internal sealed partial class CampaignRenderer
                 if (item.HostXray) DrawItem(item, scene);
             }
         }
+        // as the decals left it (the marking phase sets only the rest)
         GLES30.GlDepthFunc(GLES30.GlLequal);
-        gl.SetStencilTest(true);
+        gl.SetColorWrites(true);
+        gl.SetDepthWrites(true);
     }
 
     void UploadBones()

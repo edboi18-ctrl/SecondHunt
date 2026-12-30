@@ -1803,18 +1803,20 @@ internal sealed partial class CampaignRenderer : IGlScreen
         layers.BeginDecal();
         layers.DrawDecalItems(decal);
         layers.EndDecal();
+        DrawXrayBodies(scene, opaque); // the x-ray visor's shells and skeletons (CampaignRenderer.ThermalXray.cs)
         GpuMark(GpuSegStencil);
         layers.BeginMarking();
         layers.DrawMarkingItems(trans);
         GpuMark(GpuSegDepth);
         layers.BeginDepthRebuild();
         DrawArena(scene, 0, GLES30.GlLequal); // CampaignArena.cs
+        _xrayPanes = _thermalFrame; // (surfaces the visor sees through hide nothing)
         layers.DrawDepthRebuildItems(opaque);
+        _xrayPanes = false;
         if (_gunActive) DrawPrimeGun(scene, GLES30.GlLequal, CampaignGun.GunPass.DepthRebuild);
         DrawSuit(scene, SuitPass.DepthRebuild); // the suit's depth only (CampaignSuit)
         DrawSkins(scene, SuitPass.DepthRebuild);
         GLES30.GlDepthFunc(GLES30.GlLequal);
-        DrawXrayBodies(scene, opaque); // the x-ray visor's shells and skeletons (CampaignRenderer.ThermalXray.cs)
         GpuMark(GpuSegBehind);
         layers.BeginBackLayer();
         // the Echoes arena's blended surfaces (glass, fluids) before the room's translucent effects, so a charge glow or
