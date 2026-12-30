@@ -277,9 +277,10 @@ public static class SceneShaderSource
                 // readable
                 float shade = 0.5 + 0.5 * brightness(c.rgb);
                 vec3 cold = u_coldRamp[int(sqrt(clamp(brightness(t) * shade, 0.0, 1.0)) * 31.0)];
-                // lava and fire painted on the room are hot: red, with at most half as much green, no blue
+                // lava and fire painted on the room are hot: red, with at most half as much green and
+                // next to no blue (reddish rock has a third as much blue as red or more)
                 float molten = u_textured ? smoothstep(0.3, 0.5, t.r) * (1.0 - smoothstep(0.48, 0.62, t.g / max(t.r, 0.01)))
-                    * (1.0 - smoothstep(0.2, 0.4, t.b)) : 0.0;
+                    * (1.0 - smoothstep(0.2, 0.35, t.b / max(t.r, 0.01))) : 0.0;
                 vec3 hot = u_heatRamp[int(clamp(0.6 + 0.4 * brightness(t), 0.0, 1.0) * 31.0)];
                 return mix(cold, hot, molten);
             } else if (u_thermal == 2) {
