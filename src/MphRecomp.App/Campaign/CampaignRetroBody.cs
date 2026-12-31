@@ -560,7 +560,7 @@ internal sealed partial class CampaignRetroBody
         try
         {
             _interpOnly = flash || SeatTint.W != 0 || DdTex != 0;
-            _tint = flash ? DamageTint : SeatTint;
+            _tint = flash && SeatTint.W > -1.5f ? DamageTint : SeatTint; // (the x-ray visor's warm shape stays warm, as MPH's own bodies)
             bool rebuild = pass == SuitPass.DepthRebuild;
             int p = rebuild ? 0 : (int)pass;
             bool fade = alpha < 0.999f && _fadeOk;
