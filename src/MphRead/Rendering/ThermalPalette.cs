@@ -43,7 +43,9 @@ namespace MphRead.Rendering
         // a bone, pale and cold against the heat around it
         public static readonly Vector3 BoneColor = new Vector3(24 / 31f, 29 / 31f, 1);
         // how dense a shell is where it faces the camera and along its outline, and a marked room surface all over
-        public const float ShellFacing = 0.4f, ShellEdge = 0.95f, SurfaceAlpha = 0.2f;
+        // (owner 2026-12-30: 0.4 let too much of the room through; not const, so that a dev build can try others)
+        public static float ShellFacing = 0.6f;
+        public const float ShellEdge = 0.95f, SurfaceAlpha = 0.2f;
 
         // particles and trails
         public const float EffectHeat = 0.95f;
