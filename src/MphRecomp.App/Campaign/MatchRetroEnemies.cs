@@ -67,12 +67,15 @@ internal sealed partial class CampaignRenderer
     bool DrawRetroEnemies(Scene scene, SuitPass pass)
     {
         if (_host == null || scene != _host.Scene || _retroLive.Count == 0) return false;
+        if (_thermalFrame && pass == SuitPass.Additive) return false; // (no glow over the x-ray visor's warm bodies)
         bool drew = false;
         foreach (EchoesSplinter s in _retroLive)
         {
             if (RetroBodyOf(s) is CampaignRetroBody b)
             {
+                if (_thermalFrame) b.SeatTint = ThermalBodyTint;
                 b.DrawEnemy(s, SmoothView(s, scene), scene.PerspectiveMatrix, pass, s.HitFlash);
+                if (_thermalFrame) b.SeatTint = default;
                 drew = true;
             }
         }

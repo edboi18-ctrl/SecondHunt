@@ -598,6 +598,12 @@ internal sealed partial class CampaignRenderer : IGlScreen
         if (!SuitShown || scene != _host!.Scene) return;
         PlayerEntity p = _host.Player;
         TintCampaignSuit(_suit!); // the file's colour (MatchSkins.cs)
+        if (_thermalFrame) // the x-ray visor: one warm shape, without its glow (CampaignRenderer.Thermal.cs)
+        {
+            if (pass == SuitPass.Additive) return;
+            _suit!.SeatTint = ThermalBodyTint;
+            _suit.SeatTint2 = _suit.SeatTint3 = default;
+        }
         if (p.IsAltForm)
         {
             if (_suit!.HasBall && p.Flags2.TestFlag(PlayerFlags2.DrawnThirdPerson)) _suit.DrawBall(p, SmoothView(p, scene), scene.PerspectiveMatrix, pass, alpha: p.CurAlpha);

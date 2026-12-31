@@ -559,7 +559,7 @@ internal sealed partial class CampaignRetroBody
         if (alpha <= 0f || Failed || !Warm(1000)) return;
         try
         {
-            _interpOnly = flash || SeatTint.W > 0 || DdTex != 0;
+            _interpOnly = flash || SeatTint.W != 0 || DdTex != 0;
             _tint = flash ? DamageTint : SeatTint;
             bool rebuild = pass == SuitPass.DepthRebuild;
             int p = rebuild ? 0 : (int)pass;

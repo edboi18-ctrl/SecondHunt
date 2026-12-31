@@ -33,13 +33,13 @@ namespace MphRead.Rendering
         // that the model's own faces make there, read from each. In the joint's own units, which are smaller for Trace and Noxus
         public static (float Up, float Forward, float Size) HeadOf(Hunter hunter) => hunter switch
         {
-            Hunter.Kanden => (0.103f, 0.031f, 0.172f),
+            Hunter.Kanden => (0.08f, 0.085f, 0.135f),
             Hunter.Trace => (-0.01f, -0.22f, 0.13f),
-            Hunter.Sylux => (0.096f, 0.095f, 0.092f),
+            Hunter.Sylux => (0.096f, 0.105f, 0.092f),
             Hunter.Noxus => (-0.024f, -0.12f, 0.163f),
-            Hunter.Spire => (-0.033f, -0.004f, 0.131f),
-            Hunter.Weavel => (0.056f, 0.055f, 0.115f),
-            _ => (0.006f, -0.015f, 0.138f)
+            Hunter.Spire => (-0.05f, 0, 0.1f),
+            Hunter.Weavel => (0.05f, 0.065f, 0.1f),
+            _ => (0, -0.01f, 0.118f)
         };
 
         private readonly Dictionary<EntityBase, Body> _bodies = new(ReferenceEqualityComparer.Instance);

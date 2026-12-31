@@ -105,6 +105,16 @@ internal sealed partial class CampaignRenderer
         }
     }
 
+    // an imported body (CampaignSuit, CampaignRetroBody: their own shader, without the visor's rules, and no DS skeleton):
+    // one solid warm shape, a hunter's heat as GxShader's tint -2
+    static readonly OpenTK.Mathematics.Vector4 ThermalBodyTint = HeatTint(0.78f);
+
+    static OpenTK.Mathematics.Vector4 HeatTint(float heat)
+    {
+        int step = (int)(heat * (ThermalPalette.Steps - 1)) * 3;
+        return new(ThermalPalette.HeatRamp[step], ThermalPalette.HeatRamp[step + 1], ThermalPalette.HeatRamp[step + 2], -2);
+    }
+
     // Render, at its end: whatever draws with the scene's program next starts from the usual look
     void ThermalFrameEnd()
     {

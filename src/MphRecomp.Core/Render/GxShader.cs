@@ -124,7 +124,8 @@ namespace MphRecomp.Render
             // armour only, its lights keep their colour (a same-character duplicate); w = 7+k as 3+k with the bright parts
             // lit well above the rest (the troopers; LookAlikes.BodyTint); w = 9+k two tones (a same-look copy): its
             // armour toward uTint by brightness, its lights (saturated and bright) toward uTint2; w = -1 multiplies the
-            // material by the tint (an Echoes model particle's colour: CCubeMaterial's extra KONST x CPREV stage)
+            // material by the tint (an Echoes model particle's colour: CCubeMaterial's extra KONST x CPREV stage); w = -2 the
+            // x-ray visor's warm body: all of it in the tint, its own brightness only shading it
             "uniform vec4 uTint; uniform int uTintUnit; uniform vec4 uTint2;\n" +
             // the gun's lights colour under a seat tint (uTint then holds the seat's: Beyond Sylux copies and teams, owner
             // 2026-11-18 "the lights ... only change color on the default skin"): w as uTint's 1 (the whole material) or 2
@@ -368,7 +369,7 @@ namespace MphRecomp.Render
             // sockets through the glass: under a full recolour a face pixel is one flat colour, the glass's, dark (owner 2026-10-24)
             "  if(anyFs && uTint.w>11.5){ float mf=max(uTint3.r,max(uTint3.g,uTint3.b)); fc=min(uTint3.rgb*(0.2/max(mf,0.01)),vec3(1.0)); }\n" +
             "  if(uTint.w>0.5 && uTint.w<1.5) fc=uTint.rgb*max(fc.r,max(fc.g,fc.b));\n" +
-            "  if(uTint.w<-0.5) fc*=uTint.rgb;\n" +
+            "  if(uTint.w<-1.5) fc=uTint.rgb*(0.6+0.4*max(fc.r,max(fc.g,fc.b))); else if(uTint.w<-0.5) fc*=uTint.rgb;\n" +
             "  if(uTint.w>2.5 && uTint.w<8.5){ bool glo=uTint.w>6.5; bool arm=uTint.w>4.5 && !glo; float tk=uTint.w-(glo?7.0:(arm?5.0:3.0));\n" +
             "    float tl=max(fc.r,max(fc.g,fc.b)); float ts=tl>0.0?(tl-min(fc.r,min(fc.g,fc.b)))/tl:0.0;\n" +
             "    vec3 tt=uTint.rgb*(0.16+0.84*tl);\n" +

@@ -94,11 +94,14 @@ internal sealed partial class CampaignRenderer
                     DrawBones(scene, _shellItems[first], bones.First, bones.Bones, ThermalPalette.BoneColor);
                     if (bones.Skull > 0)
                     {
-                        // 3 in the stencil, which keeps the shell off it; with its depth, for its far side and its eyes
-                        gl.SetStencilFunc(LayerStencilFunc.Equal, 3, 1);
+                        // whole, also where it reaches past the outline; 3 in the stencil, which keeps the shell off it and
+                        // its eyes on it; with its depth, for its far side
+                        gl.SetStencilFunc(LayerStencilFunc.Always, 3, 0xFF);
                         gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Replace);
                         gl.SetDepthWrites(true);
-                        DrawSkull(scene, _shellItems[first], bones);
+                        DrawBones(scene, _shellItems[first], bones.First + bones.Bones, bones.Skull, ThermalPalette.SkullColor);
+                        gl.SetStencilFunc(LayerStencilFunc.Equal, 3, 0xFF);
+                        DrawBones(scene, _shellItems[first], bones.First + bones.Bones + bones.Skull, bones.Holes, ThermalPalette.SkullHoleColor);
                     }
                     gl.SetColorWrites(false);
                     gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
@@ -128,7 +131,7 @@ internal sealed partial class CampaignRenderer
                     GLES30.GlDepthFunc(GLES30.GlAlways);
                     gl.SetColorWrites(false);
                     gl.SetStencilFunc(LayerStencilFunc.Always, 0, 0xFF);
-                    DrawSkull(scene, _shellItems[first], bones);
+                    DrawBones(scene, _shellItems[first], bones.First + bones.Bones, bones.Skull, ThermalPalette.SkullColor);
                 }
             }
         }
@@ -161,12 +164,6 @@ internal sealed partial class CampaignRenderer
     }
 
     // `body`: one of its items, for the view its entity is carried on with (SmoothItemView)
-    void DrawSkull(Scene scene, RenderItem body, XrayBones.Body bones)
-    {
-        DrawBones(scene, body, bones.First + bones.Bones, bones.Skull, ThermalPalette.SkullColor);
-        DrawBones(scene, body, bones.First + bones.Bones + bones.Skull, bones.Holes, ThermalPalette.SkullHoleColor);
-    }
-
     void DrawBones(Scene scene, RenderItem body, int first, int count, Vector3 color)
     {
         GlNative.Uniform3f(U("u_boneColor"), color.X, color.Y, color.Z);

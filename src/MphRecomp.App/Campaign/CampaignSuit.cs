@@ -820,7 +820,7 @@ internal sealed class CampaignSuit
     void Flash(bool on, bool seatTint = true)
     {
         _tinted = !on && seatTint && SeatTint.W > 10.5f && DdTex == 0 && _tintSrc.Count > 0;
-        _interpOnly = !_tinted && (on || seatTint && (SeatTint.W > 0 || DdTex != 0));
+        _interpOnly = !_tinted && (on || seatTint && (SeatTint.W != 0 || DdTex != 0));
         _tint = on ? DamageTint : seatTint ? SeatTint : Vector4.Zero;
     }
 
