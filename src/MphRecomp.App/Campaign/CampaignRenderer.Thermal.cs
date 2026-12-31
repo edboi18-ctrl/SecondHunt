@@ -43,12 +43,14 @@ internal sealed partial class CampaignRenderer
         bool pressed = key && !_prevThermalKey || _padBinds.Pressed(ControlBinds.ThermalVisor);
         _prevThermalKey = key;
         PlayerEntity player = _host!.Player;
+        // as the scan visor: morphing puts it away, it stays away afterwards, and its button does nothing in alt form
+        bool ball = player.IsAltForm || player.IsMorphing;
         if (!ThermalAllowed || player.Health == 0)
         {
             _thermal = false;
             _thermalTextStep = ThermalTextSteps;
         }
-        else if (pressed && !_host.DialogPaused && !ThermalCutscene)
+        else if (ball ? _thermal : pressed && !_host.DialogPaused && !ThermalCutscene)
         {
             _thermal = !_thermal;
             PlayUiSound((int)(_thermal ? SfxId.SCAN_VISOR_ON2 : SfxId.SCAN_VISOR_OFF));
