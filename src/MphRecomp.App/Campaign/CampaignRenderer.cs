@@ -598,6 +598,12 @@ internal sealed partial class CampaignRenderer : IGlScreen
         if (!SuitShown || scene != _host!.Scene) return;
         PlayerEntity p = _host.Player;
         TintCampaignSuit(_suit!); // the file's colour (MatchSkins.cs)
+        if (_thermalFrame) // the x-ray visor: one warm shape, without its glow (CampaignRenderer.Thermal.cs)
+        {
+            if (pass == SuitPass.Additive) return;
+            _suit!.SeatTint = ThermalBodyTint;
+            _suit.SeatTint2 = _suit.SeatTint3 = default;
+        }
         if (p.IsAltForm)
         {
             if (_suit!.HasBall && p.Flags2.TestFlag(PlayerFlags2.DrawnThirdPerson)) _suit.DrawBall(p, SmoothView(p, scene), scene.PerspectiveMatrix, pass, alpha: p.CurAlpha);
@@ -1724,7 +1730,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         Scene? view = ViewScene; // the session's scene, or the planet select's deep space (CampaignShip.cs)
         Color4 clear = view?.ClearColor ?? new Color4(0, 0, 0, 1);
         ThermalFrameBegin(); // CampaignRenderer.Thermal.cs
-        if (_thermalFrame) clear = new Color4(ThermalPalette.Background.X, ThermalPalette.Background.Y, ThermalPalette.Background.Z, 1);
+        if (_thermalFrame) clear = (Color4)new Vector4(ThermalPalette.Background(_thermalRoom), 1);
         GLES30.GlClearColor(clear.R, clear.G, clear.B, 1);
         GLES30.GlClearStencil(0);
         GLES30.GlDepthMask(true);
@@ -1803,13 +1809,16 @@ internal sealed partial class CampaignRenderer : IGlScreen
         layers.BeginDecal();
         layers.DrawDecalItems(decal);
         layers.EndDecal();
+        DrawXrayBodies(scene, opaque); // the x-ray visor's shells and skeletons (CampaignRenderer.ThermalXray.cs)
         GpuMark(GpuSegStencil);
         layers.BeginMarking();
         layers.DrawMarkingItems(trans);
         GpuMark(GpuSegDepth);
         layers.BeginDepthRebuild();
         DrawArena(scene, 0, GLES30.GlLequal); // CampaignArena.cs
+        _xrayPanes = _thermalFrame; // (surfaces the visor sees through hide nothing)
         layers.DrawDepthRebuildItems(opaque);
+        _xrayPanes = false;
         if (_gunActive) DrawPrimeGun(scene, GLES30.GlLequal, CampaignGun.GunPass.DepthRebuild);
         DrawSuit(scene, SuitPass.DepthRebuild); // the suit's depth only (CampaignSuit)
         DrawSkins(scene, SuitPass.DepthRebuild);
@@ -1845,6 +1854,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         if (PlayerEntity.SideViewOn) DrawSideViewBubbles(scene); // side view's bubbles over the HUD's rings (SideView/SideViewArena.cs)
         if (!ShipOpen && !PlayerEntity.HostNoViewer) DrawTurretHud(scene); // Shooting Gallery's turret seat HUD (CampaignRenderer.TurretHud.cs)
         if (!ShipOpen && !PlayerEntity.HostNoViewer) DrawGrappleHud(scene); // the Echoes grapple point icon (CampaignRenderer.GrappleHud.cs)
+        _xrayHold = false;
         ThermalFrameEnd();
         GLES30.GlBindVertexArray(0);
     }
@@ -2081,6 +2091,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
             return; // drawn by the Prime gun instead
         }
         if (CannonHidesItem(scene, item)) return; // drawn by the body's arm cannon instead (MatchArmCannon.cs)
+        if (XrayHolds(item)) return; // a see-through body's own pass (CampaignRenderer.ThermalXray.cs)
         if (FadingGunSkips(item)) return; // the fading gun's own pass (CampaignRenderer.FadingGun.cs)
         if (PickupOffscreen(item, scene)) return; // a pickup outside the view (CampaignRenderer.PickupCull.cs)
         if (OccHidden(item)) return; // behind the arena's walls (CampaignRenderer.OcclusionCull.cs)

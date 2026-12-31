@@ -13,6 +13,7 @@ namespace MphRead.Entities.Enemies
         private CollisionVolume _rangeVolume;
         private CollisionVolume _warnVolume;
         private Enemy50Entity? _hitZone = null;
+        public EnemyInstanceEntity? HostWeakPart => _hitZone; // recomp: the x-ray visor's mark (ThermalPalette.WeakSpot), draw only
 
         private Vector3 _moveTarget;
         private Vector3 _moveStart;

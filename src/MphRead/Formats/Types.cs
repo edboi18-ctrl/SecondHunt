@@ -85,6 +85,9 @@ namespace MphRead
         // recomp: part of an effect (a particle can be a mesh too), not of the room or an entity's own model
         public bool HostEffect { get; set; }
 
+        // recomp: a room surface the x-ray visor sees through (ThermalPalette.SurfaceMark)
+        public bool HostXray { get; set; }
+
         public RenderItem()
         {
             // todo: consider using ArrayPool

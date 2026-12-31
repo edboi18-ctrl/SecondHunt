@@ -49,12 +49,14 @@ public static class SceneShaderSource
         // Everything the vertex stage computes. inColor is the input colour (on ES, after the "no vertex colour"
         // substitution); boneIndex picks the entry of u_bones.
         void shadeVertex(vec3 position, vec3 normal, vec4 inColor, vec2 texcoord, int boneIndex,
-            out vec4 clipPosition, out vec4 color, out vec2 uv)
+            out vec4 clipPosition, out vec4 color, out vec2 uv, out vec3 world)
         {
             mat4 bone = u_bones[boneIndex];
             mat4 model = bone * u_billboard;
             // matrices multiplied together first, then the vector
             clipPosition = ((u_projection * u_view) * model) * vec4(position, 1.0);
+
+            world = (model * vec4(position, 1.0)).xyz;
 
             vec4 working = vec4(1.0, 1.0, 1.0, 1.0);
             if (u_vertexColors) {
@@ -107,6 +109,7 @@ public static class SceneShaderSource
     private const string DesktopVertexMain = """
         varying vec4 v_color;
         varying vec2 v_uv;
+        varying vec3 v_world;
 
         void main()
         {
@@ -115,7 +118,7 @@ public static class SceneShaderSource
             vec4 clipPosition;
             vec4 color;
             vec2 uv;
-            shadeVertex(gl_Vertex.xyz, gl_Normal, gl_Color, gl_MultiTexCoord0.xy, boneIndex, clipPosition, color, uv);
+            shadeVertex(gl_Vertex.xyz, gl_Normal, gl_Color, gl_MultiTexCoord0.xy, boneIndex, clipPosition, color, uv, v_world);
             gl_Position = clipPosition;
             v_color = color;
             v_uv = uv;
@@ -131,6 +134,7 @@ public static class SceneShaderSource
 
         out vec4 v_color;
         out vec2 v_uv;
+        out vec3 v_world;
         """;
 
     private const string EsVertexMain = """
@@ -146,7 +150,7 @@ public static class SceneShaderSource
             vec4 clipPosition;
             vec4 color;
             vec2 uv;
-            shadeVertex(a_position, a_normal, inColor, a_texcoord, boneIndex, clipPosition, color, uv);
+            shadeVertex(a_position, a_normal, inColor, a_texcoord, boneIndex, clipPosition, color, uv, v_world);
             gl_Position = clipPosition;
             v_color = color;
             v_uv = uv;
@@ -174,6 +178,9 @@ public static class SceneShaderSource
         uniform float u_heat;
         uniform vec3 u_heatRamp[32];
         uniform vec3 u_coldRamp[32];
+        uniform vec3 u_boneColor;
+        uniform vec2 u_xrayAlpha;
+        uniform vec4 u_weak;
         """;
 
     private const string FragmentMath = """
@@ -238,23 +245,45 @@ public static class SceneShaderSource
             return dot(v, vec3(0.299, 0.587, 0.114));
         }
 
-        vec3 thermalColor(vec4 c, vec4 texel)
+        // u_weak, ThermalPalette.WeakSpot: 1 on the spot, 0 off it
+        float weakSpot(vec3 world)
+        {
+            return u_weak.w > 0.0 ? 1.0 - smoothstep(0.8, 1.15, distance(world, u_weak.xyz) / u_weak.w) : 0.0;
+        }
+
+        // how dense the see-through kinds are (a shell, a marked room surface), over the alpha they were filtered by
+        float xrayAlpha(vec4 c, vec3 world)
+        {
+            float edge = u_thermal == 5 ? 1.0 - c.r : 0.0;
+            float alpha = mix(u_xrayAlpha.x, u_xrayAlpha.y, edge * edge);
+            return u_thermal == 5 ? mix(alpha, u_xrayAlpha.y, 0.5 * weakSpot(world)) : alpha; // (a weak spot is denser than its body)
+        }
+
+        vec3 thermalColor(vec4 c, vec4 texel, vec3 world)
         {
             vec3 t = u_textured ? texel.rgb : vec3(1.0, 1.0, 1.0);
             float heat;
-            if (u_thermal == 1) {
+            if (u_thermal == 6) {
+                return u_boneColor * (floor((0.45 + 0.55 * c.r) * 31.0) / 31.0); // a bone, lit from the camera
+            }
+            if (u_thermal == 1 || u_thermal == 7) {
                 // the room: its texture in the cold palette, shaded by half and lifted (sqrt) so that dark corners stay
                 // readable
                 float shade = 0.5 + 0.5 * brightness(c.rgb);
                 vec3 cold = u_coldRamp[int(sqrt(clamp(brightness(t) * shade, 0.0, 1.0)) * 31.0)];
-                // lava and fire painted on the room are hot: red, with at most half as much green, no blue
+                // lava and fire painted on the room are hot: red, with at most half as much green and
+                // next to no blue (reddish rock has a third as much blue as red or more)
                 float molten = u_textured ? smoothstep(0.3, 0.5, t.r) * (1.0 - smoothstep(0.48, 0.62, t.g / max(t.r, 0.01)))
-                    * (1.0 - smoothstep(0.2, 0.4, t.b)) : 0.0;
-                vec3 hot = u_heatRamp[int(clamp(0.6 + 0.4 * brightness(t), 0.0, 1.0) * 31.0)];
+                    * (1.0 - smoothstep(0.2, 0.35, t.b / max(t.r, 0.01))) : 0.0;
+                vec3 hot = u_heatRamp[int(clamp(0.75 + 0.25 * brightness(t), 0.0, 1.0) * 31.0)];
                 return mix(cold, hot, molten);
             } else if (u_thermal == 2) {
                 // a warm model, lit by its heat (c.r)
                 heat = c.r * (0.8 + 0.2 * brightness(t));
+            } else if (u_thermal == 5) {
+                // a body's shell (c.r: how much it faces the camera): hottest along its outline, white on its weak spot
+                heat = u_heat * (0.8 - 0.2 * c.r) * (0.9 + 0.1 * brightness(t));
+                heat = mix(heat, 1.0, weakSpot(world));
             } else if (u_thermal == 3) {
                 // a warm model without lighting
                 heat = (u_heat * (0.7 + 0.3 * brightness(c.rgb))) * (0.8 + 0.2 * brightness(t));
@@ -281,6 +310,7 @@ public static class SceneShaderSource
     private const string DesktopFragmentMain = """
         varying vec4 v_color;
         varying vec2 v_uv;
+        varying vec3 v_world;
 
         void main()
         {
@@ -290,7 +320,10 @@ public static class SceneShaderSource
             }
             vec4 result = surfaceColor(v_color, texel);
             if (u_thermal != 0 && !u_colorOverrideOn) {
-                result = vec4(thermalColor(v_color, texel), result.a);
+                result = vec4(thermalColor(v_color, texel, v_world), result.a);
+            }
+            if (u_thermal == 5 || u_thermal == 7) {
+                result.a = xrayAlpha(v_color, v_world);
             }
             if (u_fogOn) {
                 result = vec4(applyFog(result.rgb, gl_FragCoord.z), result.a);
@@ -302,6 +335,7 @@ public static class SceneShaderSource
     private const string EsFragmentMain = """
         in vec4 v_color;
         in vec2 v_uv;
+        in vec3 v_world;
 
         // 0 keeps every fragment, 1 only alpha exactly 1, 2 only alpha below 1 (the layered draw's alpha filter)
         uniform int u_alphaPass;
@@ -316,7 +350,7 @@ public static class SceneShaderSource
             }
             vec4 result = surfaceColor(v_color, texel);
             if (u_thermal != 0 && !u_colorOverrideOn) {
-                result = vec4(thermalColor(v_color, texel), result.a);
+                result = vec4(thermalColor(v_color, texel, v_world), result.a);
             }
             // the alpha filter runs before fog. "Solid" is alpha 1: the game's other alphas are 5-bit (at most 30/31,
             // 0.968) or a texel's 0, so 0.99 splits them exactly as 1.0 does, and also takes the 1.0 that a GPU's
@@ -330,6 +364,9 @@ public static class SceneShaderSource
                 if (result.a >= 0.99) {
                     discard;
                 }
+            }
+            if (u_thermal == 5 || u_thermal == 7) {
+                result.a = xrayAlpha(v_color, v_world);
             }
             if (u_fogOn) {
                 result = vec4(applyFog(result.rgb, gl_FragCoord.z), result.a);

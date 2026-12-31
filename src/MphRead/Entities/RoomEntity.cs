@@ -2173,9 +2173,12 @@ namespace MphRead.Entities
                 }
                 Matrix4 texcoordMatrix = GetTexcoordMatrix(inst, material, mesh.MaterialId, node);
                 SelectionType selectionType = Selection.CheckSelection(this, inst, node, mesh);
+                // recomp: RenderItem.HostXray (only looked up while the x-ray visor is on)
+                _scene.HostXrayItems = Rendering.XrayBones.Active != null && material.Name.EndsWith(Rendering.ThermalPalette.SurfaceMark, StringComparison.Ordinal);
                 _scene.AddRenderItem(material, polygonId, alpha, emission: Vector3.Zero, GetLightInfo(),
                     texcoordMatrix, node.Animation, mesh.ListId, model.NodeMatrixIds.Count, model.MatrixStackValues,
                     overrideColor: null, paletteOverride: null, selectionType, node.BillboardMode);
+                _scene.HostXrayItems = false;
             }
         }
 

@@ -1552,6 +1552,7 @@ namespace MphRead
             _singleParticleCount = 0;
             _decalItems.Clear();
             _nonDecalItems.Clear();
+            Rendering.XrayBones.Active?.Clear(); // recomp: the x-ray visor's skeletons, noted again with the draws
             _translucentItems.Clear();
             while (_usedRenderItems.Count > 0)
             {
@@ -3190,6 +3191,7 @@ namespace MphRead
         private EntityBase? _hostItemOwner; // recomp: RenderItem.HostOwner
         public bool HostOneLayerItems { get; set; } // recomp: RenderItem.HostOneLayer for the items added while set
         public bool HostViewmodelItems { get; set; } // recomp: RenderItem.HostViewmodel for the items added while set
+        public bool HostXrayItems { get; set; } // recomp: RenderItem.HostXray for the items added while set
         private bool _hostEffectItems; // recomp: RenderItem.HostEffect for the items added while set
 
         private void AddRenderItem(RenderItem item)
@@ -3197,6 +3199,7 @@ namespace MphRead
             item.HostOwner = _hostItemOwner;
             item.HostOneLayer = HostOneLayerItems;
             item.HostViewmodel = HostViewmodelItems;
+            item.HostXray = HostXrayItems;
             item.HostEffect = _hostEffectItems;
             if (item.RenderMode == RenderMode.Decal)
             {

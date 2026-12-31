@@ -819,8 +819,9 @@ internal sealed class CampaignSuit
     // through the interpreter, recoloured red (the materials' own programs have no tint)
     void Flash(bool on, bool seatTint = true)
     {
+        if (seatTint && SeatTint.W < -1.5f) on = false; // (the x-ray visor's warm shape stays warm, as MPH's own bodies)
         _tinted = !on && seatTint && SeatTint.W > 10.5f && DdTex == 0 && _tintSrc.Count > 0;
-        _interpOnly = !_tinted && (on || seatTint && (SeatTint.W > 0 || DdTex != 0));
+        _interpOnly = !_tinted && (on || seatTint && (SeatTint.W != 0 || DdTex != 0));
         _tint = on ? DamageTint : seatTint ? SeatTint : Vector4.Zero;
     }
 

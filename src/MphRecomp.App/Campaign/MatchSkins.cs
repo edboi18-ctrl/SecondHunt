@@ -613,17 +613,22 @@ internal sealed partial class CampaignRenderer
         bool drew = enemies; // (an enemy's body needs MphRead's state back too)
         foreach (PlayerEntity p in PlayerEntity.Players)
         {
-            if (p == null) continue;
+            if (p == null || _thermalFrame && pass == SuitPass.Additive) continue; // (no glow over the x-ray visor's warm bodies)
             CampaignSuit? s = SkinOf(p);
             CampaignRetroBody? nb = BodyOf(p), drone = DroneOf(p);
             // the seat's team / duplicate tint on its real looks while they draw it (shared by every seat wearing them)
             Vector4 tint = SeatTint(p), tint2 = SeatTint2(p);
             if (s != null && SuitTint(p) is { } st) (tint, tint2, s.SeatTint3, s.SeatHue, s.SeatRef, s.SeatChest) = st;
+            if (_thermalFrame)
+            {
+                (tint, tint2) = (ThermalBodyTint, Vector4.Zero);
+                if (s != null) s.SeatTint3 = Vector4.Zero;
+            }
             if (s != null) (s.SeatTint, s.SeatTint2) = (tint, tint2);
             if (nb != null) (nb.SeatTint, nb.SeatTint2) = (tint, tint2);
             if (drone != null) (drone.SeatTint, drone.SeatTint2) = (tint, tint2);
             // ... and its double damage, as MphRead draws it on a vanilla body (PlayerDraw: every lit material)
-            int dd = DdGlTexture(p, scene);
+            int dd = _thermalFrame ? 0 : DdGlTexture(p, scene);
             if (dd != 0) DoubleDamageLook.Matrix(scene.LiveFrames, p.DoubleDamageModel.Model.Recolors[0].Textures[0].Width, _ddMtx);
             if (s != null) { s.DdTex = dd; Array.Copy(_ddMtx, s.DdMtx, 9); }
             if (nb != null) { nb.DdTex = dd; Array.Copy(_ddMtx, nb.DdMtx, 9); }

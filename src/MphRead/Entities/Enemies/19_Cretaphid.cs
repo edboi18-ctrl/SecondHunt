@@ -37,6 +37,7 @@ namespace MphRead.Entities.Enemies
         public SegmentInfo[] Segments { get; } = new SegmentInfo[3];
         private readonly Enemy20Entity?[] _eyes = new Enemy20Entity?[_eyeCount];
         private Enemy21Entity? _crystal = null!;
+        public EnemyInstanceEntity? HostWeakPart => _crystal; // recomp: the x-ray visor's mark (ThermalPalette.WeakSpot), draw only
         private ModelInstance _model = null!;
         public ModelInstance BeamModel { get; private set; } = null!;
         public ModelInstance BeamColModel { get; private set; } = null!;

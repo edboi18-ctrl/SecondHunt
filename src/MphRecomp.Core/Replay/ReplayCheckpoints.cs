@@ -363,6 +363,7 @@ namespace MphRecomp.Replay
                 (typeof(MphRead.Entities.PlayerEntity), "HostHideScore"), (typeof(MphRead.Entities.PlayerEntity), "HostNoHelmet"),
                 (typeof(MphRead.Entities.PlayerEntity), "HostScanVisorOpacity"), (typeof(MphRead.Entities.PlayerEntity), "HostHudSeat"),
                 (typeof(MphRead.Entities.PlayerEntity), "HostVisorText"), (typeof(MphRead.Entities.PlayerEntity), "HostVisorTextLength"),
+                (typeof(MphRead.Rendering.XrayBones), "Active"),
                 (typeof(MphRead.Entities.PlayerEntity), "HostScoreboardHeld"), (typeof(MphRead.Entities.PlayerEntity), "HostNoViewer"),
                 (typeof(MphRead.Entities.PlayerEntity), "HostOutsideHead"), (typeof(MphRead.Entities.BeamProjectileEntity), "HostDrawFade"),
                 // (11-11, hotfix 0.5.1) the host body's draw caches, filled by whatever this process drew (a headless prepare

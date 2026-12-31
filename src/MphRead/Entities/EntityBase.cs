@@ -393,6 +393,7 @@ namespace MphRead.Entities
         protected void GetDrawItems(ModelInstance inst, int i)
         {
             int polygonId = _scene.GetNextPolygonId();
+            if (Alpha >= 1) Rendering.XrayBones.Active?.Add(this, inst.Model); // recomp: the x-ray visor's skeletons
             GetItems(inst, i, inst.Model.Nodes[0], polygonId);
 
             void GetItems(ModelInstance inst, int index, Node node, int polygonId)

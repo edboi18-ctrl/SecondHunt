@@ -83,7 +83,7 @@ namespace MphRead
             if (args.Length >= 1 && args[0] == "-matchloadtime") { MatchLoadTimeTest.Run(args); return; } // Match start ms
             if (args.Length >= 1 && args[0] == "-botpacetest") { BotPaceTest.Run(args); return; } // Bot difficulty vs vanilla
             if (args.Length >= 1 && args[0] == "-althoptest") { AltHopTest.Run(args); return; } // campaign alt-form hop (owner 11-07)
-            if (args.Length >= 1 && args[0] == "-thermaltest") { ThermalTest.Run(args); return; } // the thermal visor's colours, heats and bindings
+            if (args.Length >= 1 && args[0] == "-thermaltest") { ThermalTest.Run(args); return; } // the x-ray visor's colours, heats, bodies, map mark and bindings
             if (args.Length >= 1 && args[0] == "-cutscenemovetest") { CutsceneMoveTest.Run(args); return; } // no moving in cutscenes (owner 11-25)
             if (args.Length >= 1 && args[0] == "-spireclimbtest") { SpireClimbTest.Run(args); return; } // Spire climbs straight up (11-13)
             if (args.Length >= 1 && args[0] == "-quarrycranetest") { QuarryCraneTest.Run(args); return; } // Prime 1 Main Quarry crane (11-16)
