@@ -72,7 +72,7 @@ Windows only. A controller works on Windows too, with the buttons above.
 | X in alt form | Alt hop (campaign, with ALT FORM HOP on): hops any alt form up to bomb jump height |
 | Q | Lay bombs in morph ball (left click does too), or scan with the scan visor on |
 | E | Scan visor on/off |
-| T | X-ray visor on/off: living things and shots glow, hunters and living enemies show their bones, weak spots (a hunter's head, some bosses' weak parts) are white, the room takes the colours of its temperature: dark red in Alinos, blue in the Celestial Archives, colder in the Vesper Defense Outpost, icy in Arcterra (campaign and matches on this device, never online; not in morph ball, which turns it off) |
+| T | X-ray visor on/off: living things and shots glow, hunters and living enemies show their bones, a hunter's skull and some bosses' weak parts are white, the room takes the colours of its temperature: dark red in Alinos, blue in the Celestial Archives, colder in the Vesper Defense Outpost, icy in Arcterra (campaign and matches on this device, never online; not in morph ball, which turns it off) |
 | Mouse wheel | Next / previous weapon (only weapons you have, with ammo) |
 | Hold middle click | Weapon ring: move the mouse toward a weapon, let go to equip it |
 | 1 to 0 | Power Beam, missiles, Volt Driver, Battlehammer, Imperialist, Judicator, Magmaul, Shock Coil, Omega Cannon, Pirate Blaster |

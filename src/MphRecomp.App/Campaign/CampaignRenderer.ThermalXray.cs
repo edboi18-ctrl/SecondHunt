@@ -9,8 +9,8 @@ using OpenTK.Mathematics;
 namespace MphRecomp.App;
 
 // The x-ray half of the x-ray visor (CampaignRenderer.Thermal.cs is the heat half and its button): hunters and enemies are
-// see-through shells, dense along the outline and thin where they face you, with their skeletons inside and the game's own
-// weak spots white; a room surface marked (xray) is a faint pane. All of them are kept out of the solid layers (so what's
+// see-through shells, dense along the outline and thin where they face you, with their skeletons inside, a hunter's skull
+// bright and clear of its shell, and the bosses' own weak spots white; a room surface marked (xray) is a faint pane. All of them are kept out of the solid layers (so what's
 // behind shows) and drawn here between the decals and the translucent layers, farthest body first: its bones, cut off at its
 // outline, then its nearest surface once a pixel, blended. A cloaked body stays in the layers, as faint as without this.
 internal sealed partial class CampaignRenderer
@@ -33,8 +33,6 @@ internal sealed partial class CampaignRenderer
         GLES30.GlBindBuffer(GLES30.GlArrayBuffer, _boneVbo);
         SetAttribs();
         GLES30.GlBindVertexArray(0);
-        GLES30.GlUniform1f(U("u_headHeight"), ThermalPalette.HeadHeight);
-        GLES30.GlUniform3f(U("u_boneColor"), ThermalPalette.BoneColor.X, ThermalPalette.BoneColor.Y, ThermalPalette.BoneColor.Z);
     }
 
     // DrawItem, in the solid layers
@@ -79,7 +77,7 @@ internal sealed partial class CampaignRenderer
             foreach ((EntityBase owner, _, int first, int count) in _shells)
             {
                 GLES30.GlDepthFunc(GLES30.GlLequal);
-                (int First, int Count) bones = _bones.Of(owner);
+                XrayBones.Body bones = _bones.Of(owner);
                 gl.SetColorWrites(false);
                 gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
                 if (bones.Count > 0)
@@ -93,15 +91,25 @@ internal sealed partial class CampaignRenderer
                     gl.SetStencilFunc(LayerStencilFunc.Equal, 1, 0xFF);
                     gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Keep);
                     gl.SetColorWrites(true);
-                    DrawBones(scene, _shellItems[first], bones.First, bones.Count);
+                    DrawBones(scene, _shellItems[first], bones.First, bones.Bones, ThermalPalette.BoneColor);
+                    if (bones.Skull > 0)
+                    {
+                        // 3 in the stencil, which keeps the shell off it; with its depth, for its far side and its eyes
+                        gl.SetStencilFunc(LayerStencilFunc.Equal, 3, 1);
+                        gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Replace);
+                        gl.SetDepthWrites(true);
+                        DrawSkull(scene, _shellItems[first], bones);
+                    }
                     gl.SetColorWrites(false);
                     gl.SetAlphaFilter(LayerAlphaFilter.SolidOnly);
                 }
-                // its depth, and 1 in the stencil wherever it shows
+                // its depth, and 1 in the stencil wherever it shows (3 stays 3)
+                gl.SetStencilWriteMask(1);
                 gl.SetStencilFunc(LayerStencilFunc.Always, 1, 0xFF);
                 gl.SetStencilOp(LayerStencilOp.Keep, LayerStencilOp.Keep, LayerStencilOp.Replace);
                 gl.SetDepthWrites(true);
                 for (int i = first; i < first + count; i++) DrawItem(_shellItems[i], scene);
+                gl.SetStencilWriteMask(0xFF);
                 gl.SetColorWrites(true);
                 gl.SetDepthWrites(false);
                 GLES30.GlDepthFunc(GLES30.GlEqual);
@@ -114,6 +122,14 @@ internal sealed partial class CampaignRenderer
                 _xrayShell = true;
                 for (int i = first; i < first + count; i++) DrawItem(_shellItems[i], scene);
                 _xrayShell = false;
+                if (bones.Skull > 0)
+                {
+                    // and the skull's pixels back to 0
+                    GLES30.GlDepthFunc(GLES30.GlAlways);
+                    gl.SetColorWrites(false);
+                    gl.SetStencilFunc(LayerStencilFunc.Always, 0, 0xFF);
+                    DrawSkull(scene, _shellItems[first], bones);
+                }
             }
         }
         gl.SetStencilFunc(LayerStencilFunc.Always, 0, 0xFF);
@@ -145,8 +161,15 @@ internal sealed partial class CampaignRenderer
     }
 
     // `body`: one of its items, for the view its entity is carried on with (SmoothItemView)
-    void DrawBones(Scene scene, RenderItem body, int first, int count)
+    void DrawSkull(Scene scene, RenderItem body, XrayBones.Body bones)
     {
+        DrawBones(scene, body, bones.First + bones.Bones, bones.Skull, ThermalPalette.SkullColor);
+        DrawBones(scene, body, bones.First + bones.Bones + bones.Skull, bones.Holes, ThermalPalette.SkullHoleColor);
+    }
+
+    void DrawBones(Scene scene, RenderItem body, int first, int count, Vector3 color)
+    {
+        GlNative.Uniform3f(U("u_boneColor"), color.X, color.Y, color.Z);
         SmoothItemView(body, scene);
         _layerGl.SetAlphaFilter(LayerAlphaFilter.Off);
         GlNative.UniformMatrix4(U("u_bones"), 1, BoneIdentity);

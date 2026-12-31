@@ -181,7 +181,6 @@ public static class SceneShaderSource
         uniform vec3 u_boneColor;
         uniform vec2 u_xrayAlpha;
         uniform vec4 u_weak;
-        uniform float u_headHeight;
         """;
 
     private const string FragmentMath = """
@@ -249,11 +248,6 @@ public static class SceneShaderSource
         // u_weak, ThermalPalette.WeakSpot: 1 on the spot, 0 off it
         float weakSpot(vec3 world)
         {
-            if (u_weak.w < 0.0) {
-                vec3 up = world - u_weak.xyz;
-                float beside = 1.0 - smoothstep(0.85, 1.0, length(up.xz) / -u_weak.w);
-                return beside * smoothstep(-0.02, 0.02, up.y) * (1.0 - smoothstep(u_headHeight - 0.02, u_headHeight + 0.02, up.y));
-            }
             return u_weak.w > 0.0 ? 1.0 - smoothstep(0.8, 1.15, distance(world, u_weak.xyz) / u_weak.w) : 0.0;
         }
 
@@ -281,7 +275,7 @@ public static class SceneShaderSource
                 // next to no blue (reddish rock has a third as much blue as red or more)
                 float molten = u_textured ? smoothstep(0.3, 0.5, t.r) * (1.0 - smoothstep(0.48, 0.62, t.g / max(t.r, 0.01)))
                     * (1.0 - smoothstep(0.2, 0.35, t.b / max(t.r, 0.01))) : 0.0;
-                vec3 hot = u_heatRamp[int(clamp(0.6 + 0.4 * brightness(t), 0.0, 1.0) * 31.0)];
+                vec3 hot = u_heatRamp[int(clamp(0.75 + 0.25 * brightness(t), 0.0, 1.0) * 31.0)];
                 return mix(cold, hot, molten);
             } else if (u_thermal == 2) {
                 // a warm model, lit by its heat (c.r)

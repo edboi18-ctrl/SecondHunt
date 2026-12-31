@@ -37,7 +37,7 @@ namespace MphRead
             float[] Rooms(int first, int last) => Metadata.RoomMetadata.Values
                 .Where(m => Metadata.GetAreaInfo(m.Id) >= first && Metadata.GetAreaInfo(m.Id) <= last)
                 .Select(m => ThermalPalette.TemperatureOf(m)).ToArray();
-            Check("rooms: Alinos hot, the Archives cool, the Outpost cold, Arcterra icy", Rooms(0, 1).All(t => t is >= 0.75f and <= 1)
+            Check("rooms: Alinos hot, the Archives cool, the Outpost cold, Arcterra icy", Rooms(0, 1).All(t => t == 1)
                 && Rooms(2, 3).All(t => t == 0) && Rooms(4, 5).All(t => t < 0) && Rooms(6, 7).All(t => t == -1));
             foreach (var group in Metadata.RoomMetadata.Values.Where(m => Metadata.GetAreaInfo(m.Id) > 7)
                 .GroupBy(m => MathF.Round(ThermalPalette.TemperatureOf(m), 1)).OrderBy(g => g.Key))
@@ -52,6 +52,8 @@ namespace MphRead
                 && !ThermalPalette.HasSkeleton(EnemyType.FireSpawn) && !ThermalPalette.HasSkeleton(EnemyType.CrashPillar));
             Check("only bodies are looked into", ThermalPalette.IsBody(EnemyType.AlimbicTurret) && !ThermalPalette.IsBody(EnemyType.ForceFieldLock)
                 && !ThermalPalette.IsBody((Entities.EntityBase?)null));
+            Check("every hunter's skull has a size and a place near the head joint", Enum.GetValues<Hunter>().Select(XrayBones.HeadOf)
+                .All(h => h.Size is > 0.05f and < 0.2f && MathF.Abs(h.Up) < 0.25f && MathF.Abs(h.Forward) < 0.25f));
             Check("nothing has no weak spot", ThermalPalette.WeakSpot(null) == OpenTK.Mathematics.Vector4.Zero);
             Check("a shell is thinner where it faces you", ThermalPalette.ShellFacing < ThermalPalette.ShellEdge && ThermalPalette.ShellEdge < 1);
             Check("no skeletons are noted while the visor is off", XrayBones.Active == null);

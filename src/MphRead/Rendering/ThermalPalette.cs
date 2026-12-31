@@ -34,7 +34,7 @@ namespace MphRead.Rendering
         // the room's, by its temperature: icy (-1), cool (0) and hot (1); the hot one stops well below a body's colours
         private static readonly int[] _icyStops = { 0x061420, 0x103A5C, 0x3A7CA4, 0xB4E2F2 };
         private static readonly int[] _coolStops = { 0x020818, 0x06184A, 0x0E3A8C, 0x3F7FD0 };
-        private static readonly int[] _hotStops = { 0x0E0410, 0x3A1020, 0x702420, 0xA84A24 };
+        private static readonly int[] _hotStops = { 0x120404, 0x42120E, 0x7C2A16, 0xB04E1C };
 
         // r, g, b per step (u_heatRamp)
         public static readonly float[] HeatRamp = Ramp(_heatStops);
@@ -58,7 +58,7 @@ namespace MphRead.Rendering
 
         // the sky and the fog while the visor is on
         public static Vector3 Background(float temperature) => Vector3.Lerp(new Vector3(0.01f, 0.035f, 0.12f),
-            temperature < 0 ? new Vector3(0.05f, 0.14f, 0.21f) : new Vector3(0.13f, 0.035f, 0.05f), Math.Clamp(MathF.Abs(temperature), 0, 1));
+            temperature < 0 ? new Vector3(0.05f, 0.14f, 0.21f) : new Vector3(0.15f, 0.04f, 0.03f), Math.Clamp(MathF.Abs(temperature), 0, 1));
 
         // how warm a room is, -1 (Arcterra's ice) to 1 (Alinos's lava caves): by its planet, else (the multiplayer arenas,
         // the corridors, the map maker's rooms) by its main light, which the game colours the same way
@@ -71,10 +71,10 @@ namespace MphRead.Rendering
             ColorRgb light = room.Light1Color;
             float brightest = Math.Max(light.Red, Math.Max(light.Green, light.Blue));
             float warmth = brightest > 0 ? (light.Red - light.Blue) / brightest : 0;
-            float byLight = Math.Clamp(warmth * (warmth > 0 ? 1.8f : 2.2f), -1, 1);
+            float byLight = Math.Clamp(warmth * (warmth > 0 ? 2.3f : 2.2f), -1, 1);
             return Metadata.GetAreaInfo(room.Id) switch
             {
-                0 or 1 => Math.Max(byLight, 0.75f), // Alinos (its Processor Core and Piston Cave are the hottest)
+                0 or 1 => 1, // Alinos
                 2 or 3 => 0, // Celestial Archives
                 4 or 5 => -0.5f, // Vesper Defense Outpost
                 6 or 7 => -1, // Arcterra
@@ -87,6 +87,9 @@ namespace MphRead.Rendering
 
         // a bone, pale and cold against the heat around it
         public static readonly Vector3 BoneColor = new Vector3(24 / 31f, 29 / 31f, 1);
+        // a hunter's skull, as hot as anything gets (above 1, so that its shaded sides stay bright too), and its eyes
+        public static readonly Vector3 SkullColor = new Vector3(1.4f, 1.35f, 1.25f);
+        public static readonly Vector3 SkullHoleColor = new Vector3(20 / 31f, 6 / 31f, 3 / 31f);
         // how dense a shell is where it faces the camera and along its outline, and a marked room surface all over
         // (owner 2026-12-30: 0.4 let too much of the room through; not const, so that a dev build can try others)
         public static float ShellFacing = 0.65f;
@@ -132,17 +135,11 @@ namespace MphRead.Rendering
 
         public static bool HasSkeleton(EnemyType type) => IsBody(type) && HeatOf(type) >= 0.8f;
 
-        // where the game itself has a weaker spot, for the shader's u_weak: a sphere (w = its radius), an upright
-        // cylinder (its bottom's middle, w = its radius below 0; HeadHeight high), or nothing (w = 0)
+        // where the game itself has a weaker spot, for the shader's u_weak: a sphere (w = its radius), or nothing (w = 0).
+        // A hunter's is not marked: the game counts a headshot by height alone, a band that misses many a hunter's head
+        // (owner 2026-12-30); their skulls are bright instead (XrayBones)
         public static Vector4 WeakSpot(EntityBase? owner)
         {
-            if (owner is PlayerEntity player)
-            {
-                // the head: where the game counts a headshot (BeamProjectileEntity.ProcessCollision), the top 0.3 of the
-                // cylinder a shot hits a hunter by, and the width of the shot around it
-                return player.IsAltForm || player.Health == 0 ? Vector4.Zero
-                    : new Vector4(player.Position.AddY(Fixed.ToFloat(player.Values.MaxPickupHeight) - 0.3f), -(player.Volume.SphereRadius + 0.05f));
-            }
             EnemyInstanceEntity? part = owner switch
             {
                 Enemy19Entity cretaphid => cretaphid.HostWeakPart,
@@ -156,8 +153,6 @@ namespace MphRead.Rendering
             }
             return new Vector4(part.HurtVolume.SpherePosition, part.HurtVolume.SphereRadius);
         }
-
-        public const float HeadHeight = 0.35f;
 
         // how hot what this entity draws is, 0 to 1; 0 = as cold as the room (null: the room itself)
         public static float HeatOf(EntityBase? owner)
@@ -190,7 +185,8 @@ namespace MphRead.Rendering
             EnemyType.FireSpawn or EnemyType.GoreaMeteor => 1,
             // machines and Alimbic guards run cooler than the living
             EnemyType.AlimbicTurret or EnemyType.SlenchTurret or EnemyType.PsychoBit1 or EnemyType.PsychoBit2
-                or EnemyType.Voldrum1 or EnemyType.Voldrum2 or EnemyType.Quadtroid => 0.5f,
+                or EnemyType.Voldrum1 or EnemyType.Voldrum2 => 0.5f,
+            EnemyType.Quadtroid => 0.7f, // (seen from inside when it holds on to your face)
             EnemyType.Cretaphid or EnemyType.CretaphidEye or EnemyType.CretaphidCrystal or EnemyType.Slench
                 or EnemyType.SlenchShield or EnemyType.SlenchNest or EnemyType.SlenchSynapse => 0.65f,
             EnemyType.ForceFieldLock => 0.5f,
