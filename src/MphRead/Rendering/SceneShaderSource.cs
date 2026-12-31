@@ -262,7 +262,7 @@ public static class SceneShaderSource
         {
             float edge = u_thermal == 5 ? 1.0 - c.r : 0.0;
             float alpha = mix(u_xrayAlpha.x, u_xrayAlpha.y, edge * edge);
-            return u_thermal == 5 ? max(alpha, 0.55 * weakSpot(world)) : alpha;
+            return u_thermal == 5 ? mix(alpha, u_xrayAlpha.y, 0.5 * weakSpot(world)) : alpha; // (a weak spot is denser than its body)
         }
 
         vec3 thermalColor(vec4 c, vec4 texel, vec3 world)

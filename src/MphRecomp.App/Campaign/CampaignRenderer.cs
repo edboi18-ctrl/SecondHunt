@@ -1724,7 +1724,7 @@ internal sealed partial class CampaignRenderer : IGlScreen
         Scene? view = ViewScene; // the session's scene, or the planet select's deep space (CampaignShip.cs)
         Color4 clear = view?.ClearColor ?? new Color4(0, 0, 0, 1);
         ThermalFrameBegin(); // CampaignRenderer.Thermal.cs
-        if (_thermalFrame) clear = new Color4(ThermalPalette.Background.X, ThermalPalette.Background.Y, ThermalPalette.Background.Z, 1);
+        if (_thermalFrame) clear = (Color4)new Vector4(ThermalPalette.Background(_thermalRoom), 1);
         GLES30.GlClearColor(clear.R, clear.G, clear.B, 1);
         GLES30.GlClearStencil(0);
         GLES30.GlDepthMask(true);

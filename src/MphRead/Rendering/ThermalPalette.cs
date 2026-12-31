@@ -31,20 +31,65 @@ namespace MphRead.Rendering
         {
             0x020818, 0x161E4A, 0x442A4A, 0x8A3A2A, 0xD0601E, 0xF28A22, 0xFBB23C, 0xFDE07A, 0xFFFBE8
         };
-        private static readonly int[] _coldStops = { 0x020818, 0x06184A, 0x0E3A8C, 0x3F7FD0 };
+        // the room's, by its temperature: icy (-1), cool (0) and hot (1); the hot one stops well below a body's colours
+        private static readonly int[] _icyStops = { 0x061420, 0x103A5C, 0x3A7CA4, 0xB4E2F2 };
+        private static readonly int[] _coolStops = { 0x020818, 0x06184A, 0x0E3A8C, 0x3F7FD0 };
+        private static readonly int[] _hotStops = { 0x0E0410, 0x3A1020, 0x702420, 0xA84A24 };
 
-        // r, g, b per step (u_heatRamp, u_coldRamp)
+        // r, g, b per step (u_heatRamp)
         public static readonly float[] HeatRamp = Ramp(_heatStops);
-        public static readonly float[] ColdRamp = Ramp(_coldStops);
+
+        // u_coldRamp for a room of this temperature, r, g, b per step
+        public static float[] RoomRamp(float temperature)
+        {
+            int[] far = temperature < 0 ? _icyStops : _hotStops;
+            float share = Math.Clamp(MathF.Abs(temperature), 0, 1);
+            var stops = new int[_coolStops.Length];
+            for (int i = 0; i < stops.Length; i++)
+            {
+                for (int shift = 0; shift <= 16; shift += 8)
+                {
+                    int cool = (_coolStops[i] >> shift) & 0xFF;
+                    stops[i] |= (int)MathF.Round(cool + (((far[i] >> shift) & 0xFF) - cool) * share) << shift;
+                }
+            }
+            return Ramp(stops);
+        }
 
         // the sky and the fog while the visor is on
-        public static readonly Vector3 Background = new Vector3(0.01f, 0.035f, 0.12f);
+        public static Vector3 Background(float temperature) => Vector3.Lerp(new Vector3(0.01f, 0.035f, 0.12f),
+            temperature < 0 ? new Vector3(0.05f, 0.14f, 0.21f) : new Vector3(0.13f, 0.035f, 0.05f), Math.Clamp(MathF.Abs(temperature), 0, 1));
+
+        // how warm a room is, -1 (Arcterra's ice) to 1 (Alinos's lava caves): by its planet, else (the multiplayer arenas,
+        // the corridors, the map maker's rooms) by its main light, which the game colours the same way
+        public static float TemperatureOf(RoomMetadata? room)
+        {
+            if (room == null)
+            {
+                return 0;
+            }
+            ColorRgb light = room.Light1Color;
+            float brightest = Math.Max(light.Red, Math.Max(light.Green, light.Blue));
+            float warmth = brightest > 0 ? (light.Red - light.Blue) / brightest : 0;
+            float byLight = Math.Clamp(warmth * (warmth > 0 ? 1.8f : 2.2f), -1, 1);
+            return Metadata.GetAreaInfo(room.Id) switch
+            {
+                0 or 1 => Math.Max(byLight, 0.75f), // Alinos (its Processor Core and Piston Cave are the hottest)
+                2 or 3 => 0, // Celestial Archives
+                4 or 5 => -0.5f, // Vesper Defense Outpost
+                6 or 7 => -1, // Arcterra
+                _ => room.Name.StartsWith("AD1 TRANSFER LOCK", StringComparison.Ordinal) ? 0 : byLight // (orange lamps, not heat)
+            };
+        }
+
+        // what a warm thing is hotter by in a hot room, so that it still stands out there
+        public static float HeatBoost(float temperature) => 0.15f * Math.Clamp(temperature, 0, 1);
 
         // a bone, pale and cold against the heat around it
         public static readonly Vector3 BoneColor = new Vector3(24 / 31f, 29 / 31f, 1);
         // how dense a shell is where it faces the camera and along its outline, and a marked room surface all over
         // (owner 2026-12-30: 0.4 let too much of the room through; not const, so that a dev build can try others)
-        public static float ShellFacing = 0.6f;
+        public static float ShellFacing = 0.65f;
         public const float ShellEdge = 0.95f, SurfaceAlpha = 0.2f;
 
         // particles and trails

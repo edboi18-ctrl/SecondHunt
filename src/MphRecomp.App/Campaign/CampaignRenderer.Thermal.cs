@@ -21,6 +21,9 @@ internal sealed partial class CampaignRenderer
     bool _prevThermalKey;
     int _thermalTextStep = ThermalTextSteps; // the message's age in 60 Hz steps (at the end: none)
     string _thermalText = "";
+    float _thermalRoom; // the room's temperature as drawn (ThermalPalette.TemperatureOf), gliding when the player goes to another
+    bool _thermalRoomKnown; // it was drawn in the last frame too
+    float _thermalRampFor = float.NaN; // what u_coldRamp holds
 
     // as the game's own visor messages: a second to write itself in, a character every 1/30 s, and a second out again
     const int ThermalTextSteps = 120;
@@ -31,8 +34,8 @@ internal sealed partial class CampaignRenderer
     void ThermalGlInit()
     {
         GLES30.GlUniform3fv(U("u_heatRamp"), ThermalPalette.Steps, ThermalPalette.HeatRamp, 0);
-        GLES30.GlUniform3fv(U("u_coldRamp"), ThermalPalette.Steps, ThermalPalette.ColdRamp, 0);
         GLES30.GlUniform1i(U("u_thermal"), ThermalPalette.Off);
+        _thermalRampFor = float.NaN; // (the room's ramp goes up with its first frame)
         XrayGlInit(); // CampaignRenderer.ThermalXray.cs
     }
 
@@ -80,6 +83,12 @@ internal sealed partial class CampaignRenderer
     {
         _thermalFrame = _thermal && ThermalAllowed && !ShipOpen && !MovieShowing && !ThermalCutscene;
         _xrayHold = _thermalFrame;
+        if (_thermalFrame)
+        {
+            float room = ThermalPalette.TemperatureOf(_host!.Scene.Room?.Meta);
+            _thermalRoom = _thermalRoomKnown ? _thermalRoom + Math.Clamp(room - _thermalRoom, -0.02f, 0.02f) : room;
+        }
+        _thermalRoomKnown = _thermalFrame;
         if (!ThermalAllowed) XrayBones.Active = null; // (no step may come to do it)
     }
 
@@ -87,8 +96,13 @@ internal sealed partial class CampaignRenderer
     void ThermalSceneSetup(Scene scene)
     {
         if (!_thermalFrame) return;
-        Vector3 fog = ThermalPalette.Background;
+        Vector3 fog = ThermalPalette.Background(_thermalRoom);
         GLES30.GlUniform4f(U("u_fogColor"), fog.X, fog.Y, fog.Z, scene.FogColor.W);
+        if (_thermalRampFor != _thermalRoom)
+        {
+            _thermalRampFor = _thermalRoom;
+            GLES30.GlUniform3fv(U("u_coldRamp"), ThermalPalette.Steps, ThermalPalette.RoomRamp(_thermalRoom), 0);
+        }
     }
 
     // Render, at its end: whatever draws with the scene's program next starts from the usual look
@@ -121,6 +135,7 @@ internal sealed partial class CampaignRenderer
             GlNative.Uniform1i(U("u_thermal"), ThermalPalette.Cold);
             return;
         }
+        heat += ThermalPalette.HeatBoost(_thermalRoom);
         GlNative.Uniform1f(U("u_heat"), heat);
         if (!item.Lighting && !_xrayShell) // (no normals to light it by)
         {

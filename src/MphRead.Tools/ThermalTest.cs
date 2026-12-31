@@ -20,7 +20,8 @@ namespace MphRead
 
         public static void Run(string[] args)
         {
-            foreach ((string name, float[] ramp) in new[] { ("heat", ThermalPalette.HeatRamp), ("cold", ThermalPalette.ColdRamp) })
+            foreach ((string name, float[] ramp) in new[] { ("heat", ThermalPalette.HeatRamp), ("icy room", ThermalPalette.RoomRamp(-1)),
+                ("cold room", ThermalPalette.RoomRamp(-0.5f)), ("cool room", ThermalPalette.RoomRamp(0)), ("hot room", ThermalPalette.RoomRamp(1)) })
             {
                 float[] light = Enumerable.Range(0, ThermalPalette.Steps)
                     .Select(i => 0.299f * ramp[i * 3] + 0.587f * ramp[i * 3 + 1] + 0.114f * ramp[i * 3 + 2]).ToArray();
@@ -30,6 +31,19 @@ namespace MphRead
             }
             Check("the room is cold", ThermalPalette.HeatOf((Entities.EntityBase?)null) == 0
                 && ThermalPalette.HeatOf(EntityType.Platform) == 0 && ThermalPalette.HeatOf(EntityType.Object) == 0);
+            float[] hot = ThermalPalette.RoomRamp(1), ice = ThermalPalette.RoomRamp(-1);
+            Check("a hot room is red, a cold one blue", hot[^3] > 2 * hot[^1] && ice[^1] > ice[^3]);
+            Check("a hot room stays darker than the bodies in it", hot[^3] + hot[^2] < ThermalPalette.HeatRamp[22 * 3] + ThermalPalette.HeatRamp[22 * 3 + 1] - 0.25f);
+            float[] Rooms(int first, int last) => Metadata.RoomMetadata.Values
+                .Where(m => Metadata.GetAreaInfo(m.Id) >= first && Metadata.GetAreaInfo(m.Id) <= last)
+                .Select(m => ThermalPalette.TemperatureOf(m)).ToArray();
+            Check("rooms: Alinos hot, the Archives cool, the Outpost cold, Arcterra icy", Rooms(0, 1).All(t => t is >= 0.75f and <= 1)
+                && Rooms(2, 3).All(t => t == 0) && Rooms(4, 5).All(t => t < 0) && Rooms(6, 7).All(t => t == -1));
+            foreach (var group in Metadata.RoomMetadata.Values.Where(m => Metadata.GetAreaInfo(m.Id) > 7)
+                .GroupBy(m => MathF.Round(ThermalPalette.TemperatureOf(m), 1)).OrderBy(g => g.Key))
+            {
+                Console.WriteLine($"  other rooms at {group.Key:0.0}: {string.Join(", ", group.Select(m => m.Name))}");
+            }
             Check("hunters are hotter than any thing that isn't alive", new[] { EntityType.Halfturret, EntityType.ItemInstance, EntityType.Door,
                 EntityType.JumpPad, EntityType.ForceField }.All(t => ThermalPalette.HeatOf(t) is > 0 and < 0.8f) && ThermalPalette.HeatOf(EntityType.Player) >= 0.8f);
             Check("a living enemy is hotter than a turret", ThermalPalette.HeatOf(EnemyType.Geemer) > ThermalPalette.HeatOf(EnemyType.AlimbicTurret));

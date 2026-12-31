@@ -923,7 +923,7 @@ namespace MphRecomp.Frontend
                 new()
                 {
                     Label = "x-ray\nvisor",
-                    Description = "on: the x-ray visor button (in controls) shows heat and looks inside: living things glow with their bones showing, weak spots are white, the room goes blue. works in the campaign and in matches on this device, never online.",
+                    Description = "on: the x-ray visor button (in controls) shows heat and looks inside: living things glow with their bones showing, weak spots are white, rooms show hot or cold. works in the campaign and in matches on this device, never online.",
                     Value = () => _settings.ThermalVisor ? "ON" : "OFF",
                     Step = _ => _settings.ThermalVisor = !_settings.ThermalVisor
                 },
